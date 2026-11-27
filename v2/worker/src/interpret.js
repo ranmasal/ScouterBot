@@ -11,6 +11,9 @@ const OPS = ["item_status", "scout_progress", "ready_for_review", "needs_awardin
 const KINDS = ["rank", "rank_requirement", "merit_badge", "merit_badge_requirement", "award"];
 const FOCUS = ["not_completed", "completed", "in_progress", "all"];
 const OF = ["merit_badge", "award", "rank"];
+const STATUS = ["completed", "approved", "awarded"];
+const squash = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export const GENERIC_CLARIFY = "Could you tell me a bit more? For example, which merit badge, rank or award you mean, or whether you're asking about your troop's records or the official rules.";
 
 export const INTERPRET_SYSTEM = `You route questions for ScouterBot, an assistant for adult volunteer leaders of Scouting America (formerly BSA).
 Reply with ONE JSON object and nothing else. No prose, no markdown fences.
@@ -31,13 +34,16 @@ For route "troop" add "op" and its fields:
 - "scout_progress": what one Scout still needs. Fields: "scout": placeholder, "rank": rank name or null (null = their next rank).
 - "ready_for_review": who is ready for a Scoutmaster conference / board of review. No fields.
 - "needs_awarding": items approved but not yet presented (Court of Honor list). Fields: "of": "merit_badge"|"award"|"rank"|null, "from": date or null, "to": date or null.
-- "ranking": most/least popular items, or which Scouts have the most. Fields: "of": "merit_badge"|"award"|"rank", "order": "most"|"least", "by": "item"|"scout", "limit": number 1-25.
-- "totals": how many were earned. Fields: "of": "merit_badge"|"award"|"rank", "from": date or null, "to": date or null.
+- "ranking": most/least popular items, or which Scouts have the most. Fields: "of": "merit_badge"|"award"|"rank", "order": "most"|"least", "by": "item"|"scout", "limit": number 1-25, "status": "completed"|"approved"|"awarded".
+- "totals": how many were earned. Fields: "of": "merit_badge"|"award"|"rank", "from": date or null, "to": date or null, "status": "completed"|"approved"|"awarded".
+  "status": "awarded" when the leader says awarded / presented / handed out / received; "approved" when they say approved / signed off; otherwise "completed" (includes items still waiting for approval).
 - "earned_list": what was completed in a period and/or by one Scout. Fields: "scout": placeholder or null, "of": "merit_badge"|"award"|"rank"|null, "from": date or null, "to": date or null.
 Dates are YYYY-MM-DD. Resolve them from TODAY using whole calendar periods: "last month" = the first to the last day of the previous calendar month; "this month" = the 1st of this month to TODAY; "this year" = January 1 to TODAY; "in June" = June 1-30 of the most recent June; "this summer" = June 1 to August 31.
 Prefer "policy" over "clarify" for questions about rules, roles or permissions ("who can sign off", "who may approve") and for national or council-wide statistics (policy will say if the guides do not cover it). Use "clarify" only when it could be either the troop's own records or a rule.
 
 For "policy" and "ideas" add nothing else.
+
+FOLLOW-UPS: if PREVIOUS is given, it is the leader's last question and how you understood it. Use it to resolve short follow-ups ("the least popular one?", "what about Cooking?", "and last month?", "who are they?"): keep everything from the previous plan that the new question does not change. Never answer "clarify" by repeating the leader's own words; if you must clarify, ask a specific question.
 
 Examples (TODAY 2026-11-27):
 Q: Who still needs Tenderfoot 5a?
@@ -104,8 +110,9 @@ export function validatePlan(p) {
       if (!OF.includes(p.of) || !["most", "least"].includes(p.order) || !["item", "scout"].includes(p.by)) return null;
       out.of = p.of; out.order = p.order; out.by = p.by;
       out.limit = Number.isInteger(p.limit) && p.limit >= 1 && p.limit <= 25 ? p.limit : 10;
+      out.status = STATUS.includes(p.status) ? p.status : "completed";
       return out;
-    case "totals": if (!OF.includes(p.of) || !range()) return null; out.of = p.of; return out;
+    case "totals": if (!OF.includes(p.of) || !range()) return null; out.of = p.of; out.status = STATUS.includes(p.status) ? p.status : "completed"; return out;
     case "earned_list": {
       const o = ofOrNull(p.of);
       if (o === undefined || !range()) return null;
@@ -140,13 +147,18 @@ export async function handleInterpret(deps, b) {
   if (Object.entries(keys).some(([k, cap]) => (used[k] || 0) >= cap)) return { status: 200, body: { route: "unknown", reason: "limit" } };
   await store.bumpUsage(day, Object.keys(keys));
   const today = day;
+  // Optional follow-up context: the previous (already name-masked) question and the plan it produced.
+  const prev = b.previous && typeof b.previous === "object" && typeof b.previous.question === "string" && b.previous.question.length <= 600
+    ? `PREVIOUS Q: ${neutralize(b.previous.question.trim())}\nPREVIOUS PLAN: ${JSON.stringify(validatePlan(b.previous.plan) || { route: "unknown" })}\n` : "";
   const messages = [
     { role: "system", content: INTERPRET_SYSTEM },
-    { role: "user", content: `TODAY ${today}\nQ: ${neutralize(b.message.trim())}` },
+    { role: "user", content: `TODAY ${today}\n${prev}Q: ${neutralize(b.message.trim())}` },
   ];
   try {
     const { text } = await chat(deps.ai, { ...cfg, maxOutputTokens: 300, temperature: 0, chatModelFallback: "" }, messages);
     const plan = validatePlan(extractJson(text));
+    // Never bounce the leader's own words back as a "clarifying question".
+    if (plan && plan.route === "clarify" && (squash(plan.question) === squash(b.message) || squash(b.message).includes(squash(plan.question)))) plan.question = GENERIC_CLARIFY;
     return { status: 200, body: plan || { route: "unknown", reason: "unparsed" } };
   } catch {
     return { status: 200, body: { route: "unknown", reason: "model" } };

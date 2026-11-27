@@ -29,7 +29,7 @@ test("extractJson: tolerates prose or fences around the object, rejects garbage"
 test("/api/interpret: returns the validated plan; malformed model output -> unknown; extension-only", async () => {
   const t = setup({ chatImpl: () => ({ response: '{"route":"troop","op":"ranking","of":"merit_badge","order":"most","by":"item","limit":5}' }) });
   const j = await (await ask(t, "What is our most popular merit badge?")).json();
-  assert.deepEqual(j, { route: "troop", op: "ranking", of: "merit_badge", order: "most", by: "item", limit: 5 });
+  assert.deepEqual(j, { route: "troop", op: "ranking", of: "merit_badge", order: "most", by: "item", limit: 5, status: "completed" });
   const t2 = setup({ chatImpl: () => ({ response: '{"route":"troop","op":"run_sql","sql":"DROP"}' }) });
   assert.deepEqual(await (await ask(t2, "x")).json(), { route: "unknown", reason: "unparsed" });
   assert.equal((await ask(t, "x", { headers: { origin: "https://evil.example" } })).status, 403);
@@ -44,4 +44,20 @@ test("/api/interpret: has its own daily cap and never logs the question", async 
     assert.equal((await (await ask(t, "SECRETQUESTION")).json()).reason, "limit");
   } finally { console.log = orig; }
   assert.ok(!logs.some((l) => l.includes("SECRETQUESTION")));
+});
+
+test("/api/interpret: follow-up context is passed to the model; an echoed clarify question is replaced", async () => {
+  let seen = "";
+  const t = setup({ chatImpl: (model, input) => { seen = input.messages[1].content; return { response: '{"route":"clarify","question":"What is the least popular one?"}' }; } });
+  const j = await (await t.call("/api/interpret", { method: "POST", body: { installId: INSTALL, message: "What is the least popular one?",
+    previous: { question: "What is the most popular merit badge?", plan: { route: "troop", op: "ranking", of: "merit_badge", order: "most", by: "item", limit: 10 } } } })).json();
+  assert.match(seen, /PREVIOUS Q: What is the most popular merit badge\?\nPREVIOUS PLAN: \{"route":"troop","op":"ranking"/);
+  assert.equal(j.route, "clarify");
+  assert.notEqual(j.question, "What is the least popular one?");
+});
+
+test("validatePlan: ranking/totals carry a status filter (default completed)", () => {
+  assert.equal(validatePlan({ route: "troop", op: "ranking", of: "merit_badge", order: "most", by: "item", limit: 5, status: "awarded" }).status, "awarded");
+  assert.equal(validatePlan({ route: "troop", op: "totals", of: "rank", from: null, to: null }).status, "completed");
+  assert.equal(validatePlan({ route: "troop", op: "ranking", of: "merit_badge", order: "most", by: "item", status: "bogus" }).status, "completed");
 });

@@ -11,7 +11,7 @@ import { pullAdvancementExport, PullError } from './advancement/pull.js';
 import { buildPagePayload, createChatContext, resetContext, beginPageRead, checkTypedMessage, finalizeMessage, addSessionNames, scanBody, buildRedactedBody } from './privacy/index.js';
 
 const $ = (id) => document.getElementById(id);
-const state = { cfg: null, ctx: createChatContext(), busy: false, remaining: null, troopOk: false, adv: null };
+const state = { cfg: null, ctx: createChatContext(), busy: false, remaining: null, troopOk: false, adv: null, lastAsk: null };
 const ADV_TTL_MS = 30 * 60 * 1000; // troop data is reused for 30 minutes, in memory only
 const allExtra = () => [...state.cfg.extraNames, ...state.ctx.sessionNames];
 const SITES = /^https:\/\/(advancements|scoutbook|www|my)\.scouting\.org\//;
@@ -177,8 +177,10 @@ async function interpretQuestion(text) {
   const m = state.adv ? state.adv.model : null;
   const { masked, restore } = maskForInterpret(text, { scouts: m ? m.scouts : [], badgeNames: m ? [...m.meritBadges.values()] : [] });
   let plan;
-  try { plan = await interpret(state.cfg.backendUrl, { installId: state.cfg.installId, message: masked }); } catch { return null; }
+  try { plan = await interpret(state.cfg.backendUrl, { installId: state.cfg.installId, message: masked, previous: state.lastAsk }); } catch { return null; }
   if (!plan || !plan.route || plan.route === 'unknown') return null;
+  // Remember this turn (masked question + masked plan; no names) so the next question can be a follow-up.
+  state.lastAsk = { question: masked, plan };
   if (plan.route === 'troop') { const p = restorePlan(plan, restore); return { kind: 'troop', run: (model, meta) => runPlan(p, model, meta) }; }
   if (plan.route === 'clarify') return { kind: 'clarify', question: restore(plan.question) };
   return { kind: plan.route };
@@ -288,6 +290,7 @@ async function send(text) {
 
 function newChat() {
   resetContext(state.ctx); // alias map, history and session names are dropped together
+  state.lastAsk = null;
   $('log').textContent = '';
   showError(''); showNotice('');
 }

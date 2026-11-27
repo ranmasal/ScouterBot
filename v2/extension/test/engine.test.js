@@ -42,7 +42,7 @@ test('totals with a date range; needs_awarding filtered by kind; rankings by Sco
   assert.match(aw, /2 merit badges are approved but not yet awarded/);
   assert.match(aw, /- Cooking × 1: Ann Alpha/);
   assert.ok(!/Tenderfoot/.test(aw), 'ranks excluded when asking about merit badges');
-  assert.match(runPlan({ op: 'ranking', of: 'merit_badge', order: 'most', by: 'scout', limit: 5 }, m), /\*\*Ann Alpha has the most merit badges: 2\.\*\*/);
+  assert.match(runPlan({ op: 'ranking', of: 'merit_badge', order: 'most', by: 'scout', limit: 5 }, m), /\*\*Ann Alpha has the most merit badges earned: 2\.\*\*/);
 });
 
 test('item_status: topic requirement, merit badge focus, award status', () => {
@@ -60,4 +60,13 @@ test('mask: roster names (any case) and name-like words hidden; months, ranks an
   assert.equal(r.restore('Person 1'), 'ann alpha');
   assert.deepEqual(restorePlan({ op: 'earned_list', scout: 'Person 2', from: '2026-06-01' }, r.restore), { op: 'earned_list', scout: 'Riley', from: '2026-06-01' });
   assert.equal(maskForInterpret('Who still needs Tenderfoot 5a?').masked, 'Who still needs Tenderfoot 5a?');
+});
+
+test('ranking/totals honour the status filter: awarded only vs all completed', () => {
+  const all = runPlan({ op: 'ranking', of: 'merit_badge', order: 'most', by: 'item', limit: 5, status: 'completed' }, m);
+  assert.match(all, /\*\*Most popular merit badge \(earned\): First Aid\*\*, 2 Scouts \(out of 3\)/);
+  const aw = runPlan({ op: 'ranking', of: 'merit_badge', order: 'most', by: 'item', limit: 5, status: 'awarded' }, m);
+  assert.match(aw, /\*\*Most popular merit badge \(awarded\): First Aid\*\*, 1 Scout \(out of 3\)/);
+  assert.match(aw, /Counts only items that have been awarded/);
+  assert.match(runPlan({ op: 'totals', of: 'merit_badge', from: null, to: null, status: 'awarded' }, m), /\*\*1 merit badge awarded\*\*/);
 });

@@ -41,15 +41,23 @@ const typesFor = (of) => (of ? [TYPE[of]] : Object.values(TYPE));
 const ofLabel = (of, n = 2) => (of ? LABEL[of][n === 1 ? 0 : 1] : n === 1 ? 'item' : 'ranks, merit badges and awards');
 
 /** Every completed item row of the given kinds, with the Scout. Cub Scout ranks count as ranks too. */
-function completedRows(model, of, from, to, scout = null) {
+function completedRows(model, of, from, to, scout = null, status = 'completed') {
   const types = typesFor(of);
+  const ok = (i) => (status === 'awarded' ? i.approved && i.awarded : status === 'approved' ? i.approved : true);
   const out = [];
   for (const s of model.scouts) {
     if (scout && s !== scout) continue;
-    for (const i of s.items) if (types.includes(i.type) && inRange(i, from, to)) out.push({ s, i });
+    for (const i of s.items) if (types.includes(i.type) && inRange(i, from, to) && ok(i)) out.push({ s, i });
   }
   return out;
 }
+// What a status filter means, in words for the answer.
+const VERB = { completed: 'earned', approved: 'approved', awarded: 'awarded' };
+const STATUS_NOTE = {
+  completed: 'Counts include items that are completed but still waiting for leader approval.',
+  approved: 'Counts only leader-approved items (awarded or not).',
+  awarded: 'Counts only items that have been awarded (presented).',
+};
 
 function findScoutByText(model, text) {
   const t = String(text || '').trim().toLowerCase();
@@ -109,30 +117,43 @@ export function runPlan(plan, model, meta = {}) {
         : `**Nothing is waiting to be awarded${plan.of ? ` (${ofLabel(plan.of)})` : ''}${period(plan.from, plan.to)}.** ✅`), footer()].join('\n\n');
     }
     case 'ranking': {
-      const rows = completedRows(model, plan.of, null, null);
+      const status = plan.status || 'completed';
+      const verb = VERB[status];
+      const rows = completedRows(model, plan.of, null, null, null, status);
+      const least = plan.order === 'least';
+      if (!rows.length) return `**No ${ofLabel(plan.of)} ${verb} are recorded for this unit yet.**\n\n${footer()}`;
       if (plan.by === 'scout') {
         const by = new Map();
         for (const { s, i } of rows) { if (!by.has(s)) by.set(s, new Set()); by.get(s).add(i.adv); }
-        const list = [...by].map(([s, set]) => ({ s, n: set.size })).sort((a, b) => (plan.order === 'least' ? a.n - b.n : b.n - a.n) || a.s.last.localeCompare(b.s.last)).slice(0, plan.limit);
-        if (!list.length) return `**No ${ofLabel(plan.of)} are recorded for this unit yet.**\n\n${footer()}`;
-        return [`**${esc(list[0].s.name)} has the ${plan.order} ${ofLabel(plan.of)}: ${list[0].n}.**`,
-          `**${plan.order === 'least' ? 'Fewest' : 'Most'} ${ofLabel(plan.of)} (top ${list.length}):**\n${list.map((x, k) => `${k + 1}. ${esc(x.s.name)} (${rankLabel(x.s)}): ${x.n}`).join('\n')}`, footer()].join('\n\n');
+        const list = [...by].map(([s, set]) => ({ s, n: set.size })).sort((a, b) => (least ? a.n - b.n : b.n - a.n) || a.s.last.localeCompare(b.s.last)).slice(0, plan.limit);
+        return [`**${esc(list[0].s.name)} has the ${least ? 'fewest' : 'most'} ${ofLabel(plan.of)} ${verb}: ${list[0].n}.**`,
+          `**${least ? 'Fewest' : 'Most'} ${ofLabel(plan.of)} ${verb} (top ${list.length}):**\n${list.map((x, k) => `${k + 1}. ${esc(x.s.name)} (${rankLabel(x.s)}): ${x.n}`).join('\n')}`, STATUS_NOTE[status], footer()].join('\n\n');
       }
-      if (plan.of === 'merit_badge') return viaQuery({ kind: 'mbSummary', view: plan.order === 'least' ? 'least' : 'badges' });
       const by = new Map();
       for (const { s, i } of rows) { const k = display(i); if (!by.has(k)) by.set(k, new Set()); by.get(k).add(s); }
-      const list = [...by].map(([name, set]) => ({ name, n: set.size })).sort((a, b) => (plan.order === 'least' ? a.n - b.n : b.n - a.n) || a.name.localeCompare(b.name)).slice(0, plan.limit);
-      if (!list.length) return `**No ${ofLabel(plan.of)} are recorded for this unit yet.**\n\n${footer()}`;
-      return [`**${plan.order === 'least' ? 'Least' : 'Most'} common ${ofLabel(plan.of, 1)}: ${esc(list[0].name)}** (${plural(list[0].n, 'Scout')}).`,
-        list.map((x, k) => `${k + 1}. ${esc(x.name)}: ${plural(x.n, 'Scout')}`).join('\n'), footer()].join('\n\n');
+      const all = [...by].map(([name, set]) => ({ name, n: set.size })).sort((a, b) => (least ? a.n - b.n : b.n - a.n) || a.name.localeCompare(b.name));
+      const lead = all[0];
+      const ties = all.filter((x) => x.n === lead.n);
+      const parts = [];
+      if (ties.length > 1) {
+        parts.push(`**${ties.length} ${ofLabel(plan.of)} are tied as the ${least ? 'least' : 'most'} ${verb}, with ${plural(lead.n, 'Scout')} each:**\n${ties.slice(0, 25).map((x) => `- ${esc(x.name)}`).join('\n')}${ties.length > 25 ? `\n- …and ${ties.length - 25} more` : ''}`);
+        const rest = all.filter((x) => x.n !== lead.n).slice(0, Math.max(0, plan.limit - Math.min(ties.length, plan.limit)));
+        if (rest.length) parts.push(`**Next:**\n${rest.map((x) => `- ${esc(x.name)}: ${plural(x.n, 'Scout')}`).join('\n')}`);
+      } else {
+        parts.push(`**${least ? 'Least' : 'Most'} popular ${ofLabel(plan.of, 1)} (${verb}): ${esc(lead.name)}**, ${plural(lead.n, 'Scout')} (out of ${total}).`);
+        parts.push(`**${least ? 'Bottom' : 'Top'} ${Math.min(plan.limit, all.length)}:**\n${all.slice(0, plan.limit).map((x, k) => `${k + 1}. ${esc(x.name)}: ${plural(x.n, 'Scout')}`).join('\n')}`);
+      }
+      parts.push(`${plural(all.length, `different ${ofLabel(plan.of, 1)}`, `different ${ofLabel(plan.of)}`)} ${verb} in all, ${rows.length} total. ${STATUS_NOTE[status]}`);
+      return [...parts, footer()].join('\n\n');
     }
     case 'totals': {
-      const rows = completedRows(model, plan.of, plan.from, plan.to);
+      const status = plan.status || 'completed';
+      const rows = completedRows(model, plan.of, plan.from, plan.to, null, status);
       const scouts = new Set(rows.map((r) => r.s));
       const distinct = new Set(rows.map((r) => display(r.i)));
-      const pending = rows.filter((r) => !r.i.approved).length;
-      return [`**${plural(rows.length, ofLabel(plan.of, 1), ofLabel(plan.of))} earned${period(plan.from, plan.to)}**, by ${plural(scouts.size, 'Scout')} (out of ${total}), ${plural(distinct.size, `different ${ofLabel(plan.of, 1)}`, `different ${ofLabel(plan.of)}`)}.`,
-        pending ? `${pending} of these are marked complete but still waiting for leader approval.` : '', footer()].filter(Boolean).join('\n\n');
+      const pending = status === 'completed' ? rows.filter((r) => !r.i.approved).length : 0;
+      return [`**${plural(rows.length, ofLabel(plan.of, 1), ofLabel(plan.of))} ${VERB[status]}${period(plan.from, plan.to)}**, by ${plural(scouts.size, 'Scout')} (out of ${total}), ${plural(distinct.size, `different ${ofLabel(plan.of, 1)}`, `different ${ofLabel(plan.of)}`)}.`,
+        pending ? `${pending} of these are marked complete but still waiting for leader approval.` : status !== 'completed' ? STATUS_NOTE[status] : '', footer()].filter(Boolean).join('\n\n');
     }
     case 'earned_list': {
       let scout = null;

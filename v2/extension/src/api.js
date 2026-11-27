@@ -99,5 +99,6 @@ export const health = (baseUrl, opts = {}) => request(baseUrl, '/api/health', { 
 export const feedback = (baseUrl, { installId, verdict, mode, sections }, opts = {}) =>
   request(baseUrl, '/api/feedback', { method: 'POST', body: { installId, verdict, mode, sections }, timeoutMs: 15000, ...opts });
 /** Ask the server what a question means. `message` must already have names replaced by "Person N" (advancement/mask.js). */
-export const interpret = (baseUrl, { installId, message }, opts = {}) =>
-  request(baseUrl, '/api/interpret', { method: 'POST', body: { installId, message }, timeoutMs: 20000, ...opts });
+// `previous` = { question, plan } of the last turn (also name-masked) so follow-ups like "the least popular one?" work.
+export const interpret = (baseUrl, { installId, message, previous }, opts = {}) =>
+  request(baseUrl, '/api/interpret', { method: 'POST', body: { installId, message, ...(previous ? { previous } : {}) }, timeoutMs: 20000, ...opts });
