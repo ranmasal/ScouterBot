@@ -2,7 +2,7 @@
 // Deliberately conservative: only questions about PEOPLE in the troop are routed here; "what are the requirements
 // for Tenderfoot?" stays a policy question for the server.
 import { SB_RANKS, mbKey, normReq, rankLabel, rankRequirementStatus, rankStatus, meritBadgeStatus, meritBadgeRequirementStatus,
-  needsAwarding, reviewReadiness, scoutRemaining, findScout, meritBadgeInProgress } from './model.js';
+  needsAwarding, reviewReadiness, scoutRemaining, findScout, meritBadgeInProgress, meritBadgeBreakdown } from './model.js';
 
 const PEOPLE = /\b(who|whom|which\s+(?:of\s+(?:my|our|the)\s+)?(?:scouts?|youth|kids|boys|girls|members)|how\s+many\s+(?:of\s+(?:my|our|the)\s+)?(?:scouts?|youth|kids|boys|girls|members|of\s+(?:them|us))|list\s+(?:the\s+|all\s+|my\s+|our\s+)?(?:scouts?|youth|kids|members)|(?:scouts?|youth|kids)\s+(?:who|that)\s+(?:still\s+)?(?:need|have|has|are\s+missing|haven'?t|hasn'?t))\b/i;
 // "Who can sign off…", "who may approve…", "who needs to be present…" are policy questions about roles, not about Scouts.
@@ -120,13 +120,28 @@ export function answerAdvancement(intent, model, meta = {}) {
     const key = resolveBadge(model, intent.mbName);
     if (!key) return { notFound: `No one in this unit has a "${intent.mbName}" merit badge recorded, so I can't tell whether that name is right. Check the badge name (for example "First Aid merit badge").` };
     const name = model.meritBadges.get(key);
-    if (intent.kind === 'mb' && intent.want === 'partial') {
-      const r = meritBadgeInProgress(model, key);
-      parts.push(r.started.length
-        ? `**${plural(r.started.length, 'Scout has', 'Scouts have')} started the ${esc(name)} merit badge but not finished it** (out of ${total}):`
-        : `**No Scout has an unfinished ${esc(name)} merit badge.** Nobody has requirements recorded without the badge.`);
-      if (r.started.length) parts.push(r.started.map((e) => `- ${esc(e.s.name)}: done ${e.reqs.join(', ')} (last recorded ${e.last}${e.unapproved ? `; ${e.unapproved} not yet approved` : ''})`).join('\n'));
-      parts.push(`${plural(r.notStarted, 'other Scout has', 'other Scouts have')} not started it.`);
+    if (intent.kind === 'mb' && (intent.want === 'partial' || intent.want === 'has')) {
+      const b = meritBadgeBreakdown(model, key);
+      const completed = b.awarded.length + b.approvedNotAwarded.length + b.awaitingApproval.length;
+      const names = (list) => list.map((e) => esc(e.s.name)).join(', ');
+      const unfinished = () => b.unfinished.map((e) => `- ${esc(e.s.name)}: work recorded on requirement${topNumbers(e.reqs).includes('–') || topNumbers(e.reqs).includes(',') ? 's' : ''} ${topNumbers(e.reqs)} (last ${e.last}${e.unapproved ? `; ${e.unapproved} of ${e.reqs.length} parts waiting for leader approval` : ''})`).join('\n');
+      const statusBlock = () => {
+        const rows = [];
+        if (b.awarded.length) rows.push(`- **Awarded** (${b.awarded.length}): ${names(b.awarded)}`);
+        if (b.approvedNotAwarded.length) rows.push(`- **Approved, not yet awarded** (${b.approvedNotAwarded.length}): ${names(b.approvedNotAwarded)}`);
+        if (b.awaitingApproval.length) rows.push(`- **Marked complete, waiting for leader approval** (${b.awaitingApproval.length}): ${b.awaitingApproval.map((e) => `${esc(e.s.name)} (marked ${e.item.date})`).join(', ')}`);
+        return rows.join('\n');
+      };
+      if (intent.want === 'partial') {
+        parts.push(b.unfinished.length
+          ? `**${plural(b.unfinished.length, 'Scout has', 'Scouts have')} unfinished requirements for the ${esc(name)} merit badge:**\n${unfinished()}`
+          : `**No Scout has unfinished requirements for the ${esc(name)} merit badge.**`);
+        if (completed) parts.push(`**${plural(completed, 'Scout has', 'Scouts have')} completed it:**\n${statusBlock()}`);
+        else parts.push(`No Scout has completed it yet.`);
+      } else {
+        parts.push(completed ? `**${plural(completed, 'Scout has', 'Scouts have')} completed the ${esc(name)} merit badge:**\n${statusBlock()}` : `**No Scout has completed the ${esc(name)} merit badge yet.**`);
+        if (b.unfinished.length) parts.push(`**Still working on it (${b.unfinished.length}):**\n${unfinished()}`);
+      }
     } else if (intent.kind === 'mb') {
       const r = meritBadgeStatus(model, key);
       if (intent.want === 'need') {
@@ -204,4 +219,15 @@ export function resolveBadge(model, typed) {
   if (pre.length === 1) return pre[0];
   const inc = keys.filter((x) => x.includes(k) || k.includes(x));
   return inc.length === 1 ? inc[0] : null;
+}
+
+/** ["1(a)","1(b)","2a","3","5(b)(1)","6"] -> "1–3, 5–6" style: top-level requirement numbers, consecutive runs joined. */
+export function topNumbers(reqs) {
+  const nums = [...new Set(reqs.map((r) => parseInt(String(r), 10)).filter((n) => Number.isFinite(n)))].sort((a, b) => a - b);
+  const runs = [];
+  for (const n of nums) {
+    const last = runs[runs.length - 1];
+    if (last && n === last[1] + 1) last[1] = n; else runs.push([n, n]);
+  }
+  return runs.map(([a, b]) => (a === b ? `${a}` : b === a + 1 ? `${a}, ${b}` : `${a}–${b}`)).join(', ');
 }

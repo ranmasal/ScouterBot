@@ -223,3 +223,25 @@ export function meritBadgeInProgress(model, key) {
   }
   return { started, notStarted };
 }
+
+/**
+ * Where every Scout who has touched a merit badge stands:
+ *  awarded            - badge approved and awarded
+ *  approvedNotAwarded - approved by the leader, not yet presented
+ *  awaitingApproval   - badge marked complete, not yet leader-approved
+ *  unfinished         - some requirements recorded, badge not complete
+ */
+export function meritBadgeBreakdown(model, key) {
+  const out = { awarded: [], approvedNotAwarded: [], awaitingApproval: [], unfinished: [] };
+  const partial = meritBadgeInProgress(model, key);
+  out.unfinished = partial.started;
+  for (const s of model.scouts) {
+    const it = s.items.find((i) => i.type === 'Merit Badges' && mbKey(i.adv) === key);
+    if (!it) continue;
+    const e = { s, item: it };
+    if (!it.approved) out.awaitingApproval.push(e);
+    else if (it.awarded) out.awarded.push(e);
+    else out.approvedNotAwarded.push(e);
+  }
+  return out;
+}
