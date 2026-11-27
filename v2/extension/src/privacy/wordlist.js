@@ -1,4 +1,9 @@
 // Bundled list of ~6,500 common English words (top of a public web-frequency list, personal first names and surnames removed).
+// Source (license check 2026-11-27): appears to derive from "google-10000-english" (github.com/first20hours/google-10000-english),
+// itself from Peter Norvig's word counts over Google's Web Trillion Word Corpus (Brants & Franz, distributed by the LDC).
+// Its LICENSE.md permits educational and personal/research use (LDC terms, Norvig's MIT license, US fair use) and
+// advises licensing from the LDC for COMMERCIAL use. ScouterBot is free and non-commercial. If it ever becomes
+// commercial, replace this list (e.g. with a public-domain frequency list) first.
 // Used only to decide which lowercase words look unusual enough to be a name. See heuristics.js.
 export const COMMON_LOWER = `
 aaa abc ability able abortion about above abroad absence absent absolute absolutely abstract abuse academic

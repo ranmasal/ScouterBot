@@ -32,6 +32,13 @@ It must keep working for other leaders without depending on the owner's machine 
 | D20 | Scoutbook-specific extraction | v2 ships a GENERIC page reader (text + tables + headings) and the local-count framework. Scoutbook-specific selectors are added after inspecting the real signed-in pages | Guessing selectors blind (v1 failure) |
 | D21 | Change detection | Crawler stores per-chunk `contentHash`; Worker upserts only changed chunks and deletes chunks that vanished from a source | Trusting the site's "updates" log (stale) |
 | D22 | Testing | Every component has automated tests that run offline with fixtures (node --test or vitest); eval/ holds a Q&A set to run against a deployed Worker | Manual only |
+| D23 | Chat model (resolves D6) | `@cf/zai-org/glm-4.7-flash`, thinking off (`CHAT_EXTRA_JSON`, first attempt only); fallback = same model with thinking. Chosen 2026-11-26 by running every free Workers AI chat model through the real pipeline on "eight points of Safe Swim Defense" | Gemma 4, Llama 3.3 70B, Llama 4 Scout (all claimed the guide does not list the points); Qwen 3.8 (timeout); Qwen3-30B, DeepSeek R1 (retired) |
+| D24 | Prompt-injection fast path | Instruction-override / prompt-reveal / role-play requests get a canned reply with NO AI call; replies containing our own prompt text are replaced | Letting the model handle them (it complied, slowly: 30-80 s and budget burned) |
+| D25 | Requirement text | Index Scouts BSA rank requirements from Scouting America's public advancement data (`rankapi`, newest version per rank) and merit badge requirements from scouting.org badge pages (`mbpages`) | Leaving them out ("What is Tenderfoot 5a?" was unanswerable) |
+| D26 | Hybrid freshness | Answer from the index; after replying, re-read each cited scouting.org page in the background (`waitUntil`, max once/page/day) and warn on later answers if the cited text is gone; `/admin/stats.changedPages` drives re-crawls. Unreachable or off-topic pages never warn | Live-fetching at answer time (1.4 MB pages vs 10 ms CPU free tier); trusting the crawl only |
+| D27 | Troop advancement ("My troop") | On the leader's request (confirmed once per session) the extension opens Scoutbook Plus Reports in a background tab, clicks **Advancements Export** (the only control it touches), catches the export address instead of downloading, fetches the CSV and answers LOCALLY: who needs/has a requirement, rank or badge; one Scout's remaining requirements; review readiness; Court of Honor list. Names never leave the browser; nothing is stored; 30-minute in-memory cache | Per-Scout API calls (100 requests for 100 Scouts); manual CSV upload (owner rejected); sending rosters to the AI |
+| D28 | Feedback | 👍/👎 under server answers; stores only day/verdict/mode/cited section title counts (`feedback` table), 50/install/day | Storing question or answer text |
+| D29 | Junk filtering | Opt-in per-source crawler drop rules: `sectionIndex` (GTA back-of-book index) and `checkGrid` (flattened check-mark tables) | Indexing everything (index pages were cited as section 11.4.0.0) |
 
 ## Layout and ownership (builders write ONLY inside their directory)
 
@@ -46,5 +53,6 @@ v2/
 ```
 
 ## Out of scope for this build
-Scoutbook-specific selectors (needs signed-in page inspection), merit-badge/handbook indexing (sources.json is
-extensible), multi-language, streaming, accounts/login.
+Scoutbook-specific page selectors (the troop feature uses the export instead), Cub Scout ranks/adventures in the troop
+feature, handbook indexing, multi-language, streaming, accounts/login. Merit badge and rank requirement indexing is now
+IN scope (D25).

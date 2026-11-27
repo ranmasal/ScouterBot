@@ -1,12 +1,9 @@
 # ScouterBot crawler helper. Double-click RUN-ME-crawl.cmd (it runs this).
 $ErrorActionPreference = "Continue"
-$worker = "https://scouterbot.scouterbot.workers.dev"
-$secretFile = Join-Path $env:USERPROFILE ".scouterbot-secrets.txt"
-$oldFile = Join-Path $PSScriptRoot "..\worker\.scouterbot-secrets.txt"
-if (-not (Test-Path $secretFile) -and (Test-Path $oldFile)) {
-  Move-Item $oldFile $secretFile
-  Write-Host "Moved your secrets file out of OneDrive to $secretFile"
-}
+. (Join-Path $PSScriptRoot "..\worker\secrets.ps1")   # keeps the working token in your user folder, off OneDrive
+Repair-ScouterbotSecrets
+$worker = $ScouterbotWorker
+$secretFile = $ScouterbotSecretFile
 if (-not (Test-Path $secretFile)) { Write-Host "Missing $secretFile - run the worker deploy first."; exit 1 }
 $tok = ((Get-Content $secretFile) | Where-Object { $_ -like "ADMIN_TOKEN=*" }) -replace "^ADMIN_TOKEN=", ""
 npm install

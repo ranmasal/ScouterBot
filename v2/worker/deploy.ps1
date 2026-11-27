@@ -15,12 +15,21 @@ else {
   npx wrangler login
 }
 
-Write-Host "`n== Vectorize index + metadata index (errors saying 'already exists' are fine) =="
-npx wrangler vectorize create scouterbot-v2 --dimensions=768 --metric=cosine
-npx wrangler vectorize create-metadata-index scouterbot-v2 --property-name=secnum --type=string
+Write-Host "`n== Vectorize index + metadata index =="
+$idx = (npx wrangler vectorize get scouterbot-v2 2>&1 | Out-String)
+if ($idx -match "768") { Write-Host "Index scouterbot-v2 already exists - skipping." }
+else { npx wrangler vectorize create scouterbot-v2 --dimensions=768 --metric=cosine }
+$mi = (npx wrangler vectorize list-metadata-index scouterbot-v2 2>&1 | Out-String)
+if ($mi -match "secnum") { Write-Host "Metadata index secnum already exists - skipping." }
+else { npx wrangler vectorize create-metadata-index scouterbot-v2 --property-name=secnum --type=string }
 
-# Secrets: generated randomly, saved to a local file only you can read. Existing ones are kept.
-$secretFile = Join-Path $PSScriptRoot ".scouterbot-secrets.txt"
+Write-Host "`n== Database tables (safe to re-run) =="
+npx wrangler d1 execute scouterbot --remote --file schema.sql
+
+# Secrets: generated randomly, saved in your user folder (not OneDrive). Existing ones are kept.
+. (Join-Path $PSScriptRoot "secrets.ps1")
+Repair-ScouterbotSecrets
+$secretFile = $ScouterbotSecretFile
 function New-Secret { -join ((48..57)+(97..122) | Get-Random -Count 40 | ForEach-Object {[char]$_}) }
 if (-not (Test-Path $secretFile)) {
   $admin = New-Secret; $salt = New-Secret

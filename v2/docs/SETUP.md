@@ -44,8 +44,12 @@ npx wrangler deploy
 ```
 It prints your address, like `https://scouterbot.YOURNAME.workers.dev`. Write it down.
 
-### Check the model names (2 minutes, avoids a confusing error)
-In `wrangler.toml`, `CHAT_MODEL` and `CHAT_MODEL_FALLBACK` are Workers AI model ids picked from Cloudflare's catalog on 2026‑11‑25. Open https://developers.cloudflare.com/workers-ai/models/ , search for "gemma-4" and "glm-4.7-flash", open each model's page and compare the id shown there (it starts with `@cf/`) with `wrangler.toml`. If either differs, fix it and run `npx wrangler deploy` again.
+**Shortcut:** `deploy.ps1` (in `worker`) does all of Part 1 for you and is safe to re-run: it skips the search index if it exists, applies `schema.sql` (adds any new tables), creates secrets only if missing, and deploys.
+
+**Where the secrets live:** `%USERPROFILE%.scouterbot-secrets.txt` (your user folder, NOT OneDrive). `deploy.ps1` and `crawlerRUN-ME-crawl.ps1` both use `workersecrets.ps1`, which keeps whichever copy the live Worker accepts and removes any old copy from the OneDrive folder.
+
+### The chat model
+`CHAT_MODEL` is `@cf/zai-org/glm-4.7-flash` with thinking turned off (`CHAT_EXTRA_JSON`), chosen 2026‑11‑26 by testing every free Workers AI chat model on the real pipeline: it was the only one that listed all eight points of Safe Swim Defense with descriptions and citations on every run. The fallback is the same model with thinking on. If Cloudflare retires it, `/api/health` will start failing; re-run the model test (see `docs/DESIGN.md` D6) before switching.
 
 ### Lock it to your extension (after Part 3)
 Once the extension is installed, `chrome://extensions` shows its **ID** (32 letters). Put it in `worker/wrangler.toml` as `ALLOWED_EXTENSION_IDS = "theidhere"` under `[vars]` and run `npx wrangler deploy` again. This stops other websites from using up your free allowance. (If you later publish the extension, add its new ID to the list, comma-separated.)
@@ -65,16 +69,16 @@ If it looks good:
 $env:ADMIN_TOKEN = "paste-your-admin-token-here"
 node crawl.mjs --worker https://scouterbot.YOURNAME.workers.dev
 ```
-Re-open the `/api/health` address; it should now show chunk counts for `gss` and `gta`.
+Re-open the `/api/health` address; it should now show chunk counts for `gss`, `gss-appendix`, `gta`, `ranks` (Scouts BSA rank requirements) and `mb` (merit badge requirements). Easier: double-click `crawlerRUN-ME-crawl.cmd`.
 
-Keeping it current: run the same command monthly (the crawler README explains how to schedule it with Windows Task Scheduler). It only updates what changed and removes what disappeared.
+Keeping it current: the Worker re-checks every page it cites in the background (at most once a day per page). If scouting.org changed a page, answers citing it show a "Heads up" note with a link, and `/admin/stats` lists it under `changedPages`. When you see entries there, run the crawler again: it only updates what changed and removes what disappeared. When rank requirements change, also run `node toolsmake-rank-reqs.mjs` in `extension` and reload the extension.
 
 ## Part 3 — Install the Chrome extension
 1. In Chrome go to `chrome://extensions`.
 2. Turn on **Developer mode** (top right).
 3. Click **Load unpacked** and pick the folder `...\ScouterBot\v2\extension`.
-4. Click the ScouterBot icon in the toolbar. The side panel opens.
-5. Paste your Worker address when asked and allow the permission Chrome requests for that address.
+4. Click the ScouterBot icon in the toolbar. The side panel opens, already connected to the shared ScouterBot server (no address to type).
+5. To answer troop questions ("Who still needs Tenderfoot 5a?"), be logged in to Scoutbook Plus in the same Chrome and pick **My troop** (or just ask in Auto). The first time, ScouterBot asks before it opens Scoutbook Plus Reports in a background tab and reads the Advancements Export. Names are counted on your computer and never sent to the server.
 
 ## Part 4 — Check it answers correctly
 ```
@@ -91,3 +95,6 @@ Names are replaced with aliases ("Scout A") inside your browser before anything 
 - Chat says "not_ready": the Worker could not reach its database; re-run the `d1 execute` command in Part 1.
 - Chat says the model is unavailable: check the model ids (see above).
 - The crawler says it was blocked (403/429): stop; do not try again repeatedly. Tell Claude.
+- The crawler says the admin token was rejected (401): run `deploy.ps1` or `RUN-ME-crawl.cmd` once; `secrets.ps1` picks the working token.
+- Troop questions say "not logged in" or "could not find the Advancements Export button": log in at advancements.scouting.org in the same Chrome; your Scoutbook role must be able to see Reports.
+- Usage and feedback: `/admin/stats` (with the admin token) shows today's chats against the daily cap and which answers leaders flagged as wrong.
