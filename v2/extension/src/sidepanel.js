@@ -1,4 +1,6 @@
-import { chat, health, feedback, normalizeBackendUrl, ApiError } from './api.js';
+import { chat, health, feedback, interpret, normalizeBackendUrl, ApiError } from './api.js';
+import { runPlan } from './advancement/engine.js';
+import { maskForInterpret, restorePlan } from './advancement/mask.js';
 import { renderPreview } from './preview.js';
 import { getConfig, setBackendUrl, setExtraNames } from './storage.js';
 import { renderMarkdown } from './markdown.js';
@@ -169,7 +171,21 @@ async function troopData(fresh) {
   return state.adv;
 }
 
-async function answerTroop(text, intent) {
+// The LLM decides what the question is asking. Names are replaced by "Person N" first and put back afterwards, so the
+// server never sees them. Returns {kind:'troop', run} | {kind:'page'|'policy'|'ideas'} | {kind:'clarify', question} | null.
+async function interpretQuestion(text) {
+  const m = state.adv ? state.adv.model : null;
+  const { masked, restore } = maskForInterpret(text, { scouts: m ? m.scouts : [], badgeNames: m ? [...m.meritBadges.values()] : [] });
+  let plan;
+  try { plan = await interpret(state.cfg.backendUrl, { installId: state.cfg.installId, message: masked }); } catch { return null; }
+  if (!plan || !plan.route || plan.route === 'unknown') return null;
+  if (plan.route === 'troop') { const p = restorePlan(plan, restore); return { kind: 'troop', run: (model, meta) => runPlan(p, model, meta) }; }
+  if (plan.route === 'clarify') return { kind: 'clarify', question: restore(plan.question) };
+  return { kind: plan.route };
+}
+
+async function answerTroop(text, intentOrRun) {
+  const run = typeof intentOrRun === 'function' ? intentOrRun : (model, meta) => answerAdvancement(intentOrRun, model, meta);
   // Show the question right away so the leader sees it was received, even while the OK prompt is up.
   addUser(text);
   $('input').value = '';
@@ -178,7 +194,7 @@ async function answerTroop(text, intent) {
   setBusy(true, state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS ? 'Counting…' : 'Getting your troop’s advancement from Scoutbook Plus…');
   const fresh = /\b(refresh|re-?pull|latest|up[\s-]?to[\s-]?date|again)\b/i.test(text);
   const adv = await troopData(fresh);
-  const a = answerAdvancement(intent, adv.model, { unit: adv.unit, pulledAt: adv.pulledAt });
+  const a = run(adv.model, { unit: adv.unit, pulledAt: adv.pulledAt });
   addBot(typeof a === 'string' ? a : a.notFound, [], 'troop');
 }
 
@@ -211,9 +227,18 @@ async function send(text) {
   showError(''); showNotice('');
   setBusy(true);
   try {
-    const route = routeQuestion(text);
-    if (route.kind === 'troop') return await answerTroop(text, route.intent);
-    const mode = route.kind === 'page' ? 'page' : 'auto';
+    // 1) The LLM interprets the question (names hidden). 2) If the server can't be reached, the built-in patterns decide.
+    const llm = await interpretQuestion(text);
+    let mode;
+    if (llm) {
+      if (llm.kind === 'troop') return await answerTroop(text, llm.run);
+      if (llm.kind === 'clarify') { addUser(text); $('input').value = ''; addBot(llm.question, [], 'troop'); return; }
+      mode = llm.kind === 'page' ? 'page' : llm.kind === 'ideas' ? 'program_ideas' : 'policy';
+    } else {
+      const route = routeQuestion(text);
+      if (route.kind === 'troop') return await answerTroop(text, route.intent);
+      mode = route.kind === 'page' ? 'page' : 'auto';
+    }
     let raw = null;
     if (mode === 'page') {
       raw = await readPage();

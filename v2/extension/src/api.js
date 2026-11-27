@@ -98,3 +98,6 @@ export const health = (baseUrl, opts = {}) => request(baseUrl, '/api/health', { 
 /** Right/wrong flag. Sends only the verdict, mode and cited section titles (never the question or answer). */
 export const feedback = (baseUrl, { installId, verdict, mode, sections }, opts = {}) =>
   request(baseUrl, '/api/feedback', { method: 'POST', body: { installId, verdict, mode, sections }, timeoutMs: 15000, ...opts });
+/** Ask the server what a question means. `message` must already have names replaced by "Person N" (advancement/mask.js). */
+export const interpret = (baseUrl, { installId, message }, opts = {}) =>
+  request(baseUrl, '/api/interpret', { method: 'POST', body: { installId, message }, timeoutMs: 20000, ...opts });

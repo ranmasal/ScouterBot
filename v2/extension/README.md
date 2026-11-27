@@ -11,7 +11,7 @@ Side-panel assistant for Scouting America adult leaders. No build step: plain ES
 On first run the panel asks for the Worker URL (for example `https://scouterbot.<account>.workers.dev`; any `https://` host is allowed). Chrome then asks permission for **exactly that origin** (optional host permission), and the extension calls `GET /api/health` to confirm. Change it later under **Settings**.
 
 ## How questions are handled (no mode to pick)
-ScouterBot routes every question itself (src/route.js):
+The LLM decides what each question means (server `/api/interpret`, names replaced by "Person N" first, see `src/advancement/mask.js`); troop questions come back as a small plan that `src/advancement/engine.js` runs locally on the export. If the server can't be reached, `src/route.js` patterns decide instead:
 - **About the page you have open** ("How many Scouts on this page…", "on my screen", "this roster"): reads the Scoutbook / scouting.org page in the active tab when you press Send, anonymizes it, and always shows the preview first.
 - **About your troop's advancement** ("Who still needs Tenderfoot 5a?", "What does Alex still need?", "Who is ready for a board of review?", "What needs to be awarded?"): answered on your computer from the Scoutbook Plus Advancements Export. Nothing is sent to the server.
 - **Everything else**: sent to the server, which answers official policy from the guides (with citations) or program ideas (labelled "Suggestion (not official)").

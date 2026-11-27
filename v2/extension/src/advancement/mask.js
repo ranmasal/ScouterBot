@@ -1,0 +1,59 @@
+// Hides people's names before a question goes to /api/interpret, and puts them back in the plan that comes back.
+// 1. If the troop roster is already loaded, every Scout's full / first / last name is replaced exactly (any case).
+// 2. Anything else that looks like a name (the same detector used for chat) is replaced too, except months, days,
+//    seasons, rank names and merit badge names, which the interpreter needs to understand the question.
+// The interpreter only ever sees "Person 1", "Person 2"...
+import { findCandidates } from '../privacy/heuristics.js';
+import { ITEM_WORDS } from './item-words.js';
+
+const KEEP = new Set(`january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec
+monday tuesday wednesday thursday friday saturday sunday spring summer fall autumn winter today yesterday tomorrow
+scout scouts tenderfoot second class first star life eagle palm bobcat lion tiger wolf bear webelos arrow light
+merit badge badges award awards rank ranks troop pack crew ship patrol den scoutbook scoutmaster court honor board review
+american national bsa`.split(/\s+/));
+
+const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * @param text the leader's question
+ * @param opts { scouts: [{first,last,name}], badgeNames: string[] }
+ * @returns {{ masked: string, restore: (s: string) => string, count: number }}
+ */
+export function maskForInterpret(text, { scouts = [], badgeNames = [] } = {}) {
+  let masked = String(text ?? '');
+  const originals = []; // index -> original text
+  const keyOf = new Map(); // lowercased original -> placeholder number
+  const place = (orig) => {
+    const k = orig.toLowerCase();
+    if (!keyOf.has(k)) { originals.push(orig); keyOf.set(k, originals.length); }
+    return `Person ${keyOf.get(k)}`;
+  };
+  const replaceWord = (word) => {
+    if (!word || word.length < 2) return;
+    masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}])${reEscape(word)}(?![\\p{L}\\p{N}])`, 'giu'), (m) => place(m));
+  };
+  // 1) roster names, longest first so "Alex Avery" wins over "Alex"
+  const roster = [];
+  for (const s of scouts) { if (s.name) roster.push(s.name); if (s.first && s.first.length >= 3) roster.push(s.first); if (s.last && s.last.length >= 3) roster.push(s.last); }
+  for (const n of [...new Set(roster)].sort((a, b) => b.length - a.length)) replaceWord(n);
+  // 2) anything else that looks like a name
+  const badgeWords = new Set(badgeNames.flatMap((b) => String(b).toLowerCase().split(/\s+/)));
+  // Capitalised name-like words only: lowercase names are caught by the roster step above (the lowercase detector also
+  // flags ordinary words like "partway", which the interpreter needs).
+  for (const cand of findCandidates(masked, { lowercase: false })) {
+    if (/^Person \d+$/.test(cand)) continue;
+    const words = cand.toLowerCase().replace(/[’']/g, '').split(/\s+/);
+    if (words.every((w) => KEEP.has(w) || badgeWords.has(w) || ITEM_WORDS.has(w) || w === 'person' || /^\d+$/.test(w))) continue;
+    // "American Heritage merit badge", "Totin' Chip award": a word right before merit badge / MB / award is a badge name.
+    if (new RegExp(`${reEscape(cand)}\\s+(?:merit\\s+badge|mb\\b|award)`, 'i').test(masked)) continue;
+    replaceWord(cand);
+  }
+  const restore = (s) => String(s).replace(/\bPerson (\d{1,2})\b/g, (m, n) => originals[Number(n) - 1] ?? m);
+  return { masked, restore, count: originals.length };
+}
+
+/** Swap placeholders back in every string of a plan. */
+export function restorePlan(plan, restore) {
+  const walk = (v) => (typeof v === 'string' ? restore(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v);
+  return walk(plan);
+}
