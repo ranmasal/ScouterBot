@@ -1,32 +1,235 @@
 [
- {"q":"What is the most popular merit badge earned for the Troop?","route":"troop","op":"ranking","of":"merit_badge","order":"most","by":"item"},
- {"q":"Which badge have the fewest kids gotten?","route":"troop","op":"ranking","of":"merit_badge","order":"least","by":"item"},
- {"q":"who's our merit badge champion","route":"troop","op":"ranking","by":"scout"},
- {"q":"How many Scouts have unfinished requirements for the American Heritage Merit Badge?","route":"troop","op":"item_status","kind":"merit_badge","name":"American Heritage","focus":"in_progress"},
- {"q":"anybody partway through cooking?","route":"troop","op":"item_status","kind":"merit_badge","name":"Cooking","focus":"in_progress"},
- {"q":"Who has earned the First Aid merit badge?","route":"troop","op":"item_status","kind":"merit_badge","name":"First Aid","focus":"completed"},
- {"q":"Who still needs Tenderfoot 5a?","route":"troop","op":"item_status","kind":"rank_requirement","name":"Tenderfoot","requirement":"5a","focus":"not_completed"},
- {"q":"Has everyone done the buddy system requirement for Tenderfoot?","route":"troop","op":"item_status","kind":"rank_requirement","name":"Tenderfoot","topic":"buddy system"},
- {"q":"Which of my scouts haven't made First Class yet?","route":"troop","op":"item_status","kind":"rank","name":"First Class","focus":"not_completed"},
- {"q":"What does Person 1 have left for Star?","route":"troop","op":"scout_progress","scout":"Person 1","rank":"Star"},
- {"q":"where is Person 1 at on advancement","route":"troop","op":"scout_progress","scout":"Person 1"},
- {"q":"Who's ready for a BOR?","route":"troop","op":"ready_for_review"},
- {"q":"Which scouts can I schedule a Scoutmaster conference with?","route":"troop","op":"ready_for_review"},
- {"q":"What do I need to buy for the court of honor?","route":"troop","op":"needs_awarding"},
- {"q":"What merit badges haven't been handed out yet?","route":"troop","op":"needs_awarding","of":"merit_badge"},
- {"q":"Which merit badges did our Scouts finish this summer?","route":"troop","op":"earned_list","of":"merit_badge","from":"2026-06-01","to":"2026-08-31"},
- {"q":"What did Person 2 earn in June?","route":"troop","op":"earned_list","scout":"Person 2","from":"2026-06-01","to":"2026-06-30"},
- {"q":"How many merit badges did the troop earn this year?","route":"troop","op":"totals","of":"merit_badge","from":"2026-01-01"},
- {"q":"How many ranks were earned last month?","route":"troop","op":"totals","of":"rank","from":"2026-10-01","to":"2026-10-31"},
- {"q":"What is Tenderfoot requirement 5a?","route":"policy"},
- {"q":"What are the requirements for the Cooking merit badge?","route":"policy"},
- {"q":"How many merit badges are required for Eagle?","route":"policy"},
- {"q":"Who can sign off Tenderfoot requirements?","route":"policy"},
- {"q":"Can a Scout earn Star without being First Class?","route":"policy"},
- {"q":"Is the most popular merit badge nationwide Swimming?","route":"policy"},
- {"q":"What are the eight points of Safe Swim Defense?","route":"policy"},
- {"q":"Fun ways to teach the Scout Oath to new Scouts","route":"ideas"},
- {"q":"Give me a 90-minute troop meeting plan on first aid","route":"ideas"},
- {"q":"How many Scouts on this page are First Class?","route":"page"},
- {"q":"Summarize what's on my screen","route":"page"}
+ {
+  "q": "What is the most popular merit badge earned for the Troop?",
+  "route": "troop",
+  "op": "ranking",
+  "of": "merit_badge",
+  "order": "most",
+  "by": "item"
+ },
+ {
+  "q": "Which badge have the fewest kids gotten?",
+  "route": "troop",
+  "op": "ranking",
+  "of": "merit_badge",
+  "order": "least",
+  "by": "item"
+ },
+ {
+  "q": "who's our merit badge champion",
+  "route": "troop",
+  "op": "ranking",
+  "by": "scout"
+ },
+ {
+  "q": "How many Scouts have unfinished requirements for the American Heritage Merit Badge?",
+  "route": "troop",
+  "op": "item_status",
+  "kind": "merit_badge",
+  "name": "American Heritage",
+  "focus": "in_progress"
+ },
+ {
+  "q": "anybody partway through cooking?",
+  "route": "troop",
+  "op": "item_status",
+  "kind": "merit_badge",
+  "name": "Cooking",
+  "focus": "in_progress"
+ },
+ {
+  "q": "Who has earned the First Aid merit badge?",
+  "route": "troop",
+  "op": "item_status",
+  "kind": "merit_badge",
+  "name": "First Aid",
+  "focus": "completed"
+ },
+ {
+  "q": "Who still needs Tenderfoot 5a?",
+  "route": "troop",
+  "op": "item_status",
+  "kind": "rank_requirement",
+  "name": "Tenderfoot",
+  "requirement": "5a",
+  "focus": "not_completed"
+ },
+ {
+  "q": "Has everyone done the buddy system requirement for Tenderfoot?",
+  "route": "troop",
+  "op": "item_status",
+  "kind": "rank_requirement",
+  "name": "Tenderfoot",
+  "topic": "buddy system"
+ },
+ {
+  "q": "Which of my scouts haven't made First Class yet?",
+  "route": "troop",
+  "op": "item_status",
+  "kind": "rank",
+  "name": "First Class",
+  "focus": "not_completed"
+ },
+ {
+  "q": "What does Person 1 have left for Star?",
+  "route": "troop",
+  "op": "scout_progress",
+  "scout": "Person 1",
+  "rank": "Star"
+ },
+ {
+  "q": "where is Person 1 at on advancement",
+  "route": "troop",
+  "op": "scout_progress",
+  "scout": "Person 1"
+ },
+ {
+  "q": "Who's ready for a BOR?",
+  "route": "troop",
+  "op": "ready_for_review"
+ },
+ {
+  "q": "Which scouts can I schedule a Scoutmaster conference with?",
+  "route": "troop",
+  "op": "ready_for_review"
+ },
+ {
+  "q": "What do I need to buy for the court of honor?",
+  "route": "troop",
+  "op": "needs_awarding"
+ },
+ {
+  "q": "What merit badges haven't been handed out yet?",
+  "route": "troop",
+  "op": "needs_awarding",
+  "of": "merit_badge"
+ },
+ {
+  "q": "Which merit badges did our Scouts finish this summer?",
+  "route": "troop",
+  "op": "earned_list",
+  "of": "merit_badge",
+  "from": "2026-06-01",
+  "to": "2026-08-31"
+ },
+ {
+  "q": "What did Person 2 earn in June?",
+  "route": "troop",
+  "op": "earned_list",
+  "scout": "Person 2",
+  "from": "2026-06-01",
+  "to": "2026-06-30"
+ },
+ {
+  "q": "How many merit badges did the troop earn this year?",
+  "route": "troop",
+  "op": "totals",
+  "of": "merit_badge",
+  "from": "2026-01-01"
+ },
+ {
+  "q": "How many ranks were earned last month?",
+  "route": "troop",
+  "op": "totals",
+  "of": "rank",
+  "from": "2026-10-01",
+  "to": "2026-10-31"
+ },
+ {
+  "q": "What is Tenderfoot requirement 5a?",
+  "route": "policy"
+ },
+ {
+  "q": "What are the requirements for the Cooking merit badge?",
+  "route": "policy"
+ },
+ {
+  "q": "How many merit badges are required for Eagle?",
+  "route": "policy"
+ },
+ {
+  "q": "Who can sign off Tenderfoot requirements?",
+  "route": "policy"
+ },
+ {
+  "q": "Can a Scout earn Star without being First Class?",
+  "route": "policy"
+ },
+ {
+  "q": "Is the most popular merit badge nationwide Swimming?",
+  "route": "policy"
+ },
+ {
+  "q": "What are the eight points of Safe Swim Defense?",
+  "route": "policy"
+ },
+ {
+  "q": "Fun ways to teach the Scout Oath to new Scouts",
+  "route": "ideas"
+ },
+ {
+  "q": "Give me a 90-minute troop meeting plan on first aid",
+  "route": "ideas"
+ },
+ {
+  "q": "How many Scouts on this page are First Class?",
+  "route": "page"
+ },
+ {
+  "q": "Summarize what's on my screen",
+  "route": "page"
+ },
+ {
+  "q": "Can you list all awards in progress by Scout?",
+  "route": "troop",
+  "op": "in_progress_list",
+  "of": "award",
+  "by": "scout"
+ },
+ {
+  "q": "What is Person 1 working on right now?",
+  "route": "troop",
+  "op": "in_progress_list",
+  "scout": "Person 1"
+ },
+ {
+  "q": "Which merit badges are partially done across the troop?",
+  "route": "troop",
+  "op": "in_progress_list",
+  "of": "merit_badge"
+ },
+ {
+  "q": "Which Scouts have the most camping nights?",
+  "route": "troop",
+  "op": "unsupported"
+ },
+ {
+  "q": "Show me every Scout's current rank",
+  "route": "troop"
+ },
+ {
+  "q": "Which Scouts haven't earned anything this year?",
+  "route": "troop"
+ },
+ {
+  "q": "List the Eagle-required merit badges each Scout still needs",
+  "route": "troop"
+ },
+ {
+  "q": "How many of our Scouts crossed over from Webelos?",
+  "route": "troop"
+ },
+ {
+  "q": "Who in the troop has the Whitewater Rafting award?",
+  "route": "troop",
+  "op": "item_status",
+  "kind": "award"
+ },
+ {
+  "q": "Do any of my Scouts still need their swimming merit badge for Eagle?",
+  "route": "troop",
+  "op": "item_status",
+  "kind": "merit_badge",
+  "name": "Swimming"
+ }
 ]

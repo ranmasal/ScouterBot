@@ -9,7 +9,8 @@ const MODES = new Set(["policy", "program_ideas", "page"]);
 export function validateFeedback(b) {
   if (!b || typeof b !== "object" || Array.isArray(b)) return { error: "body must be a JSON object" };
   if (!validInstallId(b.installId)) return { error: "installId is required" };
-  if (b.verdict !== "up" && b.verdict !== "down") return { error: "verdict must be up or down" };
+  // "unsupported" = a troop question ScouterBot understood but cannot answer yet; its "section" is the name-masked need.
+  if (!["up", "down", "unsupported"].includes(b.verdict)) return { error: "verdict must be up, down or unsupported" };
   const mode = MODES.has(b.mode) ? b.mode : "policy";
   const sections = Array.isArray(b.sections) ? b.sections.filter((s) => typeof s === "string").map((s) => s.slice(0, 200)).slice(0, 5) : [];
   return { value: { installId: b.installId, verdict: b.verdict, mode, sections: sections.length ? [...new Set(sections)] : [""] } };
@@ -36,5 +37,6 @@ export async function feedbackSummary(db, now) {
   const r = await db.prepare("SELECT verdict, mode, section, SUM(n) AS n FROM feedback WHERE day >= ? GROUP BY verdict, mode, section ORDER BY n DESC LIMIT 40").bind(since).all();
   const rows = r.results || [];
   const total = (v) => rows.filter((x) => x.verdict === v).reduce((a, x) => a + x.n, 0);
-  return { since, up: total("up"), down: total("down"), mostFlaggedWrong: rows.filter((x) => x.verdict === "down").slice(0, 15) };
+  return { since, up: total("up"), down: total("down"), mostFlaggedWrong: rows.filter((x) => x.verdict === "down").slice(0, 15),
+    cannotDoYet: rows.filter((x) => x.verdict === "unsupported").slice(0, 15).map((x) => ({ need: x.section, n: x.n })) };
 }

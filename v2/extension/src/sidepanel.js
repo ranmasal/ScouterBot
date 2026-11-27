@@ -181,6 +181,8 @@ async function interpretQuestion(text) {
   if (!plan || !plan.route || plan.route === 'unknown') return null;
   // Remember this turn (masked question + masked plan; no names) so the next question can be a follow-up.
   state.lastAsk = { question: masked, plan };
+  // Understood as a troop question we can't answer yet: no need to open Scoutbook. The need stays name-masked when logged.
+  if (plan.route === 'troop' && plan.op === 'unsupported') return { kind: 'unsupported', need: plan.need, reply: runPlan(restorePlan(plan, restore), null) };
   if (plan.route === 'troop') { const p = restorePlan(plan, restore); return { kind: 'troop', run: (model, meta) => runPlan(p, model, meta) }; }
   if (plan.route === 'clarify') return { kind: 'clarify', question: restore(plan.question) };
   return { kind: plan.route };
@@ -234,6 +236,12 @@ async function send(text) {
     let mode;
     if (llm) {
       if (llm.kind === 'troop') return await answerTroop(text, llm.run);
+      if (llm.kind === 'unsupported') {
+        addUser(text); $('input').value = '';
+        addBot(llm.reply, [], 'troop');
+        feedback(state.cfg.backendUrl, { installId: state.cfg.installId, verdict: 'unsupported', mode: 'policy', sections: [llm.need] }).catch(() => {});
+        return;
+      }
       if (llm.kind === 'clarify') { addUser(text); $('input').value = ''; addBot(llm.question, [], 'troop'); return; }
       mode = llm.kind === 'page' ? 'page' : llm.kind === 'ideas' ? 'program_ideas' : 'policy';
     } else {

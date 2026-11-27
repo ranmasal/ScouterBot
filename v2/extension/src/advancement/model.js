@@ -268,3 +268,46 @@ export function meritBadgeSummary(model) {
   const total = badges.reduce((a, b) => a + b.count, 0);
   return { badges, scouts, total };
 }
+
+/**
+ * Everything started but not finished: requirement rows recorded, the item itself not completed.
+ * Merit badges ("X Merit Badge Requirements"), awards ("X Award Requirements") and Scouts BSA ranks above the Scout's
+ * current rank. Retired items and Cub Scout ranks are skipped (old Cub records would otherwise clutter the list).
+ * @returns [{ s, kind: 'merit_badge'|'award'|'rank', name, reqs: string[], last: 'MM/DD/YYYY', unapproved: number }]
+ */
+export function inProgressItems(model, { of = null, scout = null } = {}) {
+  const norm = (x) => String(x).toLowerCase().replace(/[’']/g, '').replace(/\baward\b/g, '').replace(/\s+/g, ' ').trim();
+  const out = [];
+  for (const s of model.scouts) {
+    if (scout && s !== scout) continue;
+    const doneMb = new Set(s.items.filter((i) => i.type === 'Merit Badges').map((i) => mbKey(i.adv)));
+    const doneAward = s.items.filter((i) => i.type === 'Awards').map((i) => norm(i.adv));
+    const groups = new Map(); // "kind|name" -> rows
+    for (const i of s.items) {
+      let kind = null, name = null;
+      let m;
+      if ((m = /^(.*) Merit Badge Requirements$/.exec(i.type))) {
+        kind = 'merit_badge'; name = m[1];
+        if (doneMb.has(mbKey(name))) continue;
+      } else if ((m = /^(.*) Award Requirements$/.exec(i.type))) {
+        kind = 'award'; name = m[1];
+        const n = norm(name);
+        if (doneAward.some((a) => a === n || a.startsWith(n) || n.startsWith(a))) continue;
+      } else if ((m = /^(.*) Requirements$/.exec(i.type))) {
+        const idx = SB_RANKS.findIndex((r) => r.reqType === i.type);
+        if (idx < 0 || s.rankIndex >= idx) continue; // Cub ranks and ranks already held
+        kind = 'rank'; name = SB_RANKS[idx].label;
+      } else continue;
+      if (/retired/i.test(name) || (of && of !== kind)) continue;
+      const k = `${kind}|${name}`;
+      if (!groups.has(k)) groups.set(k, { s, kind, name, rows: [] });
+      groups.get(k).rows.push(i);
+    }
+    for (const g of groups.values()) {
+      const reqs = [...new Set(g.rows.map((i) => i.req).filter(Boolean))];
+      const last = g.rows.map((i) => i.date).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+      out.push({ s: g.s, kind: g.kind, name: g.name.replace(/\s+Award$/, ' Award'), reqs, last, unapproved: g.rows.filter((i) => !i.approved).length });
+    }
+  }
+  return out;
+}

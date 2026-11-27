@@ -70,3 +70,22 @@ test('ranking/totals honour the status filter: awarded only vs all completed', (
   assert.match(aw, /Counts only items that have been awarded/);
   assert.match(runPlan({ op: 'totals', of: 'merit_badge', from: null, to: null, status: 'awarded' }, m), /\*\*1 merit badge awarded\*\*/);
 });
+
+test('in_progress_list: awards by Scout skip finished and retired items; unsupported answers without troop data', () => {
+  const csv = [HEAD,
+    row('1', 'Ann', 'Alpha', 'Kayaking Award Award Requirements', '1', { date: '07/01/2026' }),
+    row('1', 'Ann', 'Alpha', 'Kayaking Award Award Requirements', '2', { date: '07/02/2026', approved: 'False' }),
+    row('1', 'Ann', 'Alpha', 'Snorkeling Award Award Requirements', '1'),
+    row('1', 'Ann', 'Alpha', 'Awards', 'Snorkeling Award'),
+    row('2', 'Ben', 'Bravo', 'Old Thing (Retired 6/1/2024) Award Requirements', '1'),
+    row('2', 'Ben', 'Bravo', 'Cooking Merit Badge Requirements', '3a.', { date: '05/05/2026' }),
+    ''].join('\n');
+  const mm = buildModel(csv);
+  const a = runPlan({ op: 'in_progress_list', of: 'award', scout: null, by: 'scout' }, mm);
+  assert.match(a, /\*\*1 Scout has awards in progress \(1 in all\):\*\*/);
+  assert.match(a, /\*\*Ann Alpha\*\* \(no Scouts BSA rank yet\):\n- Kayaking Award: req 1, 2, last 07\/02\/2026, 1 waiting for approval/);
+  assert.ok(!/Snorkeling|Old Thing|Cooking/.test(a));
+  const b = runPlan({ op: 'in_progress_list', of: null, scout: 'Ben', by: 'item' }, mm);
+  assert.match(b, /- Cooking \(merit badge\): req 3, last 05\/05\/2026/);
+  assert.match(runPlan({ op: 'unsupported', need: 'camping nights per Scout' }, null), /can't answer that kind of question yet/);
+});

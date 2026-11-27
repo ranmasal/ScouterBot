@@ -1,8 +1,8 @@
 // Runs an interpreter plan (from /api/interpret) against the troop model, LOCALLY. The LLM decided WHAT is being asked;
 // this code does the counting, so numbers are exact and the roster never leaves the browser.
-import { SB_RANKS, mbKey, rankLabel } from './model.js';
+import { SB_RANKS, mbKey, rankLabel, inProgressItems } from './model.js';
 import { RANK_REQS } from './rank-reqs.js';
-import { answerAdvancement, resolveBadge } from './query.js';
+import { answerAdvancement, resolveBadge, topNumbers as topNumbersOf } from './query.js';
 
 const TYPE = { merit_badge: 'Merit Badges', award: 'Awards', rank: 'Rank' };
 const LABEL = { merit_badge: ['merit badge', 'merit badges'], award: ['award', 'awards'], rank: ['rank', 'ranks'] };
@@ -74,7 +74,7 @@ function findScoutByText(model, text) {
  * @returns markdown string, or {notFound}
  */
 export function runPlan(plan, model, meta = {}) {
-  const total = model.scouts.length;
+  const total = model ? model.scouts.length : 0; // "unsupported" runs without troop data
   const footer = () => `_From the Scoutbook Plus Advancements Export${meta.unit ? ` for ${esc(meta.unit)}` : ''}${meta.pulledAt ? `, pulled at ${meta.pulledAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}. Counted on this computer: nothing was sent to the ScouterBot server. Scouts with nothing recorded in Scoutbook yet are not in the export._`;
   const viaQuery = (intent) => answerAdvancement(intent, model, meta);
 
@@ -155,6 +155,33 @@ export function runPlan(plan, model, meta = {}) {
       return [`**${plural(rows.length, ofLabel(plan.of, 1), ofLabel(plan.of))} ${VERB[status]}${period(plan.from, plan.to)}**, by ${plural(scouts.size, 'Scout')} (out of ${total}), ${plural(distinct.size, `different ${ofLabel(plan.of, 1)}`, `different ${ofLabel(plan.of)}`)}.`,
         pending ? `${pending} of these are marked complete but still waiting for leader approval.` : status !== 'completed' ? STATUS_NOTE[status] : '', footer()].filter(Boolean).join('\n\n');
     }
+    case 'in_progress_list': {
+      let scout = null;
+      if (plan.scout) {
+        const f = findScoutByText(model, plan.scout);
+        if (f.none) return { notFound: `I couldn't find a Scout called "${esc(plan.scout)}" in this unit's advancement records.` };
+        if (f.ambiguous) return { notFound: `More than one Scout matches "${esc(plan.scout)}": ${f.ambiguous.map((s) => esc(s.name)).join(', ')}. Ask again with the full name.` };
+        scout = f.scout;
+      }
+      const items = inProgressItems(model, { of: plan.of, scout });
+      const what = plan.of ? ofLabel(plan.of) : 'ranks, merit badges and awards';
+      if (!items.length) return `**${scout ? `${esc(scout.name)} has` : 'No Scout has'} no ${what} in progress.**\n\n${footer()}`;
+      const staleCut = Date.now() - 365 * 86400000;
+      const tag = (e) => `${esc(e.name)}${plan.of ? '' : ` (${e.kind === 'merit_badge' ? 'merit badge' : e.kind})`}: ${topNumbersOf(e.reqs) ? `req ${topNumbersOf(e.reqs)}` : plural(e.reqs.length || 1, 'requirement') + ' recorded'}, last ${e.last}${Date.parse(e.last) < staleCut ? ', no activity in over a year' : ''}${e.unapproved ? `, ${e.unapproved} waiting for approval` : ''}`;
+      const byDate = (a, b) => Date.parse(b.last) - Date.parse(a.last);
+      const scouts = [...new Set(items.map((e) => e.s))].sort((a, b) => a.last.localeCompare(b.last) || a.first.localeCompare(b.first));
+      if (plan.by === 'item' && !scout) {
+        const by = new Map();
+        for (const e of items) { if (!by.has(e.name)) by.set(e.name, []); by.get(e.name).push(e); }
+        const lines = [...by].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+          .map(([name, es]) => `- **${esc(name)}** × ${es.length}: ${es.sort(byDate).map((e) => esc(e.s.name)).join(', ')}`);
+        return [`**${plural(items.length, 'item is', 'items are')} in progress (${what}), across ${plural(scouts.length, 'Scout')}:**`, lines.join('\n'), footer()].join('\n\n');
+      }
+      const blocks = scouts.map((s) => `**${esc(s.name)}** (${rankLabel(s)}):\n${items.filter((e) => e.s === s).sort(byDate).map((e) => `- ${tag(e)}`).join('\n')}`);
+      return [`**${scout ? `${esc(scout.name)} has ${plural(items.length, 'item')} in progress` : `${plural(scouts.length, 'Scout has', 'Scouts have')} ${what} in progress (${items.length} in all)`}:**`, ...blocks, footer()].join('\n\n');
+    }
+    case 'unsupported':
+      return `I understood that you're asking about your troop's records${/could not map/.test(plan.need) ? '' : ` (${esc(plan.need)})`}, but I can't answer that kind of question yet. I've noted it so it can be added.\n\nWhat I can do now: who has, needs or started a rank, requirement, merit badge or award; what a Scout still needs or is working on; who's ready for a board of review; what needs awarding; most and least popular; totals and what was earned in a period.`;
     case 'earned_list': {
       let scout = null;
       if (plan.scout) {

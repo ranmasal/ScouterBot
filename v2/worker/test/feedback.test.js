@@ -27,3 +27,10 @@ test("feedback: bad bodies rejected; non-extension origins refused; capped per i
   assert.equal(last.recorded, false);
   assert.equal(t.db.raw.prepare("SELECT n FROM feedback").get().n, 50);
 });
+
+test("feedback: 'unsupported' troop requests are counted and listed for the owner", async () => {
+  const t = setup();
+  for (let i = 0; i < 2; i++) await t.call("/api/feedback", { method: "POST", body: { installId: INSTALL, verdict: "unsupported", mode: "policy", sections: ["camping nights per Scout"] } });
+  const s = await (await t.admin("/admin/stats")).json();
+  assert.deepEqual(s.feedback.cannotDoYet, [{ need: "camping nights per Scout", n: 2 }]);
+});

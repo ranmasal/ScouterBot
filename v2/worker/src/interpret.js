@@ -7,7 +7,7 @@ import { utcDay, validInstallId } from "./ratelimit.js";
 import { neutralize } from "./sanitize.js";
 
 const ROUTES = ["troop", "page", "policy", "ideas", "clarify"];
-const OPS = ["item_status", "scout_progress", "ready_for_review", "needs_awarding", "ranking", "totals", "earned_list"];
+const OPS = ["item_status", "scout_progress", "ready_for_review", "needs_awarding", "ranking", "totals", "earned_list", "in_progress_list", "unsupported"];
 const KINDS = ["rank", "rank_requirement", "merit_badge", "merit_badge_requirement", "award"];
 const FOCUS = ["not_completed", "completed", "in_progress", "all"];
 const OF = ["merit_badge", "award", "rank"];
@@ -38,6 +38,10 @@ For route "troop" add "op" and its fields:
 - "totals": how many were earned. Fields: "of": "merit_badge"|"award"|"rank", "from": date or null, "to": date or null, "status": "completed"|"approved"|"awarded".
   "status": "awarded" when the leader says awarded / presented / handed out / received; "approved" when they say approved / signed off; otherwise "completed" (includes items still waiting for approval).
 - "earned_list": what was completed in a period and/or by one Scout. Fields: "scout": placeholder or null, "of": "merit_badge"|"award"|"rank"|null, "from": date or null, "to": date or null.
+- "in_progress_list": everything started but not finished (requirements recorded, item not complete), for the whole troop or one Scout. Fields: "of": "merit_badge"|"award"|"rank"|null, "scout": placeholder or null, "by": "scout"|"item".
+  For ONE named item ("anybody partway through Cooking?") use "item_status" with "focus": "in_progress" instead.
+- "unsupported": the question IS about the troop's own records but none of the ops above can answer it. Fields: "need": a short description of what was asked (no names; keep placeholders).
+A question that asks to list, count, show or compare the troop's Scouts or their records is ALWAYS route "troop" (use "unsupported" if no op fits). Never send such a question to "policy".
 Dates are YYYY-MM-DD. Resolve them from TODAY using whole calendar periods: "last month" = the first to the last day of the previous calendar month; "this month" = the 1st of this month to TODAY; "this year" = January 1 to TODAY; "in June" = June 1-30 of the most recent June; "this summer" = June 1 to August 31.
 Prefer "policy" over "clarify" for questions about rules, roles or permissions ("who can sign off", "who may approve") and for national or council-wide statistics (policy will say if the guides do not cover it). Use "clarify" only when it could be either the troop's own records or a rule.
 
@@ -62,6 +66,12 @@ Q: Has everyone done the swim test requirement for Second Class?
 {"route":"troop","op":"item_status","item":{"kind":"rank_requirement","name":"Second Class","requirement":null,"topic":"swim test"},"focus":"not_completed"}
 Q: How many ranks were earned last month?
 {"route":"troop","op":"totals","of":"rank","from":"2026-10-01","to":"2026-10-31"}
+Q: Can you list all awards in progress by Scout?
+{"route":"troop","op":"in_progress_list","of":"award","scout":null,"by":"scout"}
+Q: What is Person 1 working on right now?
+{"route":"troop","op":"in_progress_list","of":null,"scout":"Person 1","by":"item"}
+Q: Which Scouts have the most camping nights?
+{"route":"troop","op":"unsupported","need":"camping nights per Scout"}
 Q: What is Tenderfoot requirement 5a?
 {"route":"policy"}
 Q: Who can sign off Tenderfoot requirements?
@@ -113,6 +123,14 @@ export function validatePlan(p) {
       out.status = STATUS.includes(p.status) ? p.status : "completed";
       return out;
     case "totals": if (!OF.includes(p.of) || !range()) return null; out.of = p.of; out.status = STATUS.includes(p.status) ? p.status : "completed"; return out;
+    case "in_progress_list": {
+      const o = ofOrNull(p.of);
+      if (o === undefined) return null;
+      if (p.scout !== null && p.scout !== undefined && !placeholder(p.scout)) return null;
+      out.of = o; out.scout = placeholder(p.scout); out.by = p.by === "item" ? "item" : "scout";
+      return out;
+    }
+    case "unsupported": { const need = str(p.need, 120); if (!need) return null; out.need = need; return out; }
     case "earned_list": {
       const o = ofOrNull(p.of);
       if (o === undefined || !range()) return null;
@@ -156,7 +174,11 @@ export async function handleInterpret(deps, b) {
   ];
   try {
     const { text } = await chat(deps.ai, { ...cfg, maxOutputTokens: 300, temperature: 0, chatModelFallback: "" }, messages);
-    const plan = validatePlan(extractJson(text));
+    const raw = extractJson(text);
+    let plan = validatePlan(raw);
+    // Safety net: the model knew it was a troop question but produced a plan we can't run. Answer honestly
+    // ("can't do that yet") instead of letting it fall through to a policy search.
+    if (!plan && raw && raw.route === "troop") plan = { route: "troop", op: "unsupported", need: str(raw.need, 120) || "a troop records question ScouterBot could not map" };
     // Never bounce the leader's own words back as a "clarifying question".
     if (plan && plan.route === "clarify" && (squash(plan.question) === squash(b.message) || squash(b.message).includes(squash(plan.question)))) plan.question = GENERIC_CLARIFY;
     return { status: 200, body: plan || { route: "unknown", reason: "unparsed" } };
