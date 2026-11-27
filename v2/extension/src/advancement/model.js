@@ -245,3 +245,26 @@ export function meritBadgeBreakdown(model, key) {
   }
   return out;
 }
+
+/** Troop-wide merit badge counts. Completed = a "Merit Badges" row (approved or waiting for approval). */
+export function meritBadgeSummary(model) {
+  const byBadge = new Map(); // key -> {name, scouts: Set}
+  const byScout = new Map(); // scout -> count
+  for (const s of model.scouts) {
+    const seen = new Set();
+    for (const i of s.items) {
+      if (i.type !== 'Merit Badges') continue;
+      const k = mbKey(i.adv);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (!byBadge.has(k)) byBadge.set(k, { name: model.meritBadges.get(k) || i.adv, scouts: [] });
+      byBadge.get(k).scouts.push(s);
+    }
+    byScout.set(s, seen.size);
+  }
+  const badges = [...byBadge.values()].map((b) => ({ name: b.name, count: b.scouts.length, scouts: b.scouts }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const scouts = [...byScout].map(([s, count]) => ({ s, count })).sort((a, b) => b.count - a.count || a.s.last.localeCompare(b.s.last));
+  const total = badges.reduce((a, b) => a + b.count, 0);
+  return { badges, scouts, total };
+}

@@ -68,7 +68,8 @@ export function finalizeAnswer({ raw, mode, chunks }) {
   text = cleaned.trim();
   // Policy answers must be grounded: with zero valid citations, show no model text at all.
   if (mode === "policy" && used.size === 0) {
-    return { reply: noMatchWithClosest(chunks), sources: chunks.map(toSource), ungrounded: true };
+    // The closest sections are already linked inside the reply; returning them as sources too listed them twice.
+    return { reply: noMatchWithClosest(chunks), sources: [], ungrounded: true };
   }
   if (mode === "program_ideas" && !text.toLowerCase().includes(SUGGESTION_LABEL.toLowerCase())) {
     text = `**${SUGGESTION_LABEL}**\n\n${text}`;

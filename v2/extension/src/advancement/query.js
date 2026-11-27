@@ -2,7 +2,16 @@
 // Deliberately conservative: only questions about PEOPLE in the troop are routed here; "what are the requirements
 // for Tenderfoot?" stays a policy question for the server.
 import { SB_RANKS, mbKey, normReq, rankLabel, rankRequirementStatus, rankStatus, meritBadgeStatus, meritBadgeRequirementStatus,
-  needsAwarding, reviewReadiness, scoutRemaining, findScout, meritBadgeInProgress, meritBadgeBreakdown } from './model.js';
+  needsAwarding, reviewReadiness, scoutRemaining, findScout, meritBadgeInProgress, meritBadgeBreakdown, meritBadgeSummary } from './model.js';
+
+// Troop-wide summaries: "most popular merit badge", "which Scout has the most merit badges", "how many merit badges has
+// the troop earned". These need no specific badge or Scout, so they are checked before the "who / how many Scouts" gate.
+const MB_WORD = /\bmerit\s+badges?\b|\bMBs?\b/i;
+const MB_TOP = /\b(?:most|least)\s+(?:popular|common|frequent(?:ly)?|earned|often)\b|\btop\s+(?:\d+\s+|ten\s+|five\s+)?(?:merit\s+badges?|mbs?)\b|\bfavou?rite\s+(?:merit\s+badges?|mbs?)\b|\brank(?:ing)?\s+(?:of\s+)?(?:the\s+)?merit\s+badges\b/i;
+const MB_SCOUT_TOP = /\b(?:which|what)\s+scouts?\s+(?:has|have)\s+(?:earned\s+)?the\s+most\b|\bwho\s+has\s+(?:earned\s+)?the\s+most\b|\bmost\s+merit\s+badges\b/i;
+// National / council-wide statistics are not in the unit's export: leave those for the server to decline.
+const NATIONAL = /\b(?:nation(?:ally|wide)|in\s+the\s+(?:country|nation|us|u\.s\.?|usa|united\s+states|world|council|district)|across\s+(?:the\s+)?(?:country|nation|us|council|district)|all\s+of\s+(?:scouting|scouting\s+america|bsa)|(?:scouting\s+america|bsa)[-\s]wide|ever\s+earned)\b/i;
+const MB_TOTAL = /\bhow\s+many\s+(?:total\s+)?(?:merit\s+badges|mbs)\s+(?:has|have|did)\b|\btotal\s+(?:number\s+of\s+)?(?:merit\s+badges|mbs)\b/i;
 
 const PEOPLE = /\b(who|whom|which\s+(?:of\s+(?:my|our|the)\s+)?(?:scouts?|youth|kids|boys|girls|members)|how\s+many\s+(?:of\s+(?:my|our|the)\s+)?(?:scouts?|youth|kids|boys|girls|members|of\s+(?:them|us))|list\s+(?:the\s+|all\s+|my\s+|our\s+)?(?:scouts?|youth|kids|members)|(?:scouts?|youth|kids)\s+(?:who|that)\s+(?:still\s+)?(?:need|have|has|are\s+missing|haven'?t|hasn'?t))\b/i;
 // "Who can sign off…", "who may approve…", "who needs to be present…" are policy questions about roles, not about Scouts.
@@ -42,6 +51,11 @@ export function parseAdvancementQuestion(text, { force = false } = {}) {
   if (!q) return null;
   // These three are about the troop by their wording, so they skip the "who / how many Scouts" check.
   if (AWARDING.test(q)) return { kind: 'awarding' };
+  if (MB_WORD.test(q) && !NATIONAL.test(q)) {
+    if (MB_SCOUT_TOP.test(q)) return { kind: 'mbSummary', view: 'scouts' };
+    if (MB_TOP.test(q)) return { kind: 'mbSummary', view: /\bleast\b/i.test(q) ? 'least' : 'badges' };
+    if (MB_TOTAL.test(q)) return { kind: 'mbSummary', view: 'total' };
+  }
   if (READY.test(q)) return { kind: 'ready' };
   const sv = SCOUT_VIEW.exec(q);
   if (sv && !NOT_A_NAME.test(sv[1].trim())) {
@@ -167,6 +181,37 @@ export function answerAdvancement(intent, model, meta = {}) {
       }
       if (r.unapproved.length) parts.push(listBlock('Marked complete, not yet approved:', r.unapproved, unapprovedNote));
     }
+  } else if (intent.kind === 'mbSummary') {
+    const sum = meritBadgeSummary(model);
+    if (!sum.total) parts.push('**No merit badges are recorded for this unit yet.**');
+    else if (intent.view === 'badges' || intent.view === 'least') {
+      const list = intent.view === 'least' ? [...sum.badges].reverse() : sum.badges;
+      const lead = list[0];
+      const ties = list.filter((b) => b.count === lead.count);
+      const word = intent.view === 'least' ? 'least' : 'most';
+      if (ties.length > 1) {
+        parts.push(`**${ties.length} merit badges are tied as the ${word} earned, with ${plural(lead.count, 'Scout')} each:**\n${ties.map((b) => `- ${esc(b.name)}`).join('\n')}`);
+        if (intent.view !== 'least') {
+          const rest = list.filter((b) => b.count < lead.count).slice(0, 10 - ties.length);
+          if (rest.length) parts.push(`**Next:**\n${rest.map((b) => `- ${esc(b.name)}: ${plural(b.count, 'Scout')}`).join('\n')}`);
+        }
+      } else {
+        parts.push(intent.view === 'least'
+          ? `**Least-earned merit badge: ${esc(lead.name)}** (${plural(lead.count, 'Scout')}).`
+          : `**Most popular merit badge: ${esc(lead.name)}**, earned by ${plural(lead.count, 'Scout')} (out of ${total}).`);
+        parts.push(`**${intent.view === 'least' ? 'Bottom' : 'Top'} ${Math.min(10, list.length)}:**\n${list.slice(0, 10).map((b, i) => `${i + 1}. ${esc(b.name)}: ${plural(b.count, 'Scout')}`).join('\n')}`);
+      }
+      parts.push(`${plural(sum.badges.length, 'different badge')} earned in all, ${sum.total} badges total.`);
+    } else if (intent.view === 'scouts') {
+      const top = sum.scouts.filter((x) => x.count > 0).slice(0, 10);
+      parts.push(`**${esc(top[0].s.name)} has the most merit badges: ${top[0].count}.**`);
+      parts.push(`**Top ${top.length}:**\n${top.map((x, i) => `${i + 1}. ${esc(x.s.name)} (${rankLabel(x.s)}): ${x.count}`).join('\n')}`);
+    } else {
+      const withAny = sum.scouts.filter((x) => x.count > 0).length;
+      parts.push(`**The unit has ${sum.total} merit badges earned**, across ${plural(sum.badges.length, 'different badge')}, by ${plural(withAny, 'Scout')} (out of ${total}).`);
+      parts.push(`Most popular: ${sum.badges.slice(0, 3).map((b) => `${esc(b.name)} (${b.count})`).join(', ')}.`);
+    }
+    parts.push('Counts include badges that are completed but still waiting for leader approval.');
   } else if (intent.kind === 'awarding') {
     const groups = needsAwarding(model);
     if (!groups.length) parts.push('**Nothing is waiting to be awarded.** Every approved rank, merit badge and award is marked awarded. ✅');

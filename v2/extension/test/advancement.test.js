@@ -184,3 +184,24 @@ test('merit badge "who has earned": completed Scouts by status, then who is stil
     buildModel([HEAD, row('3002', 'Ann', 'Awarded', 'Merit Badges', 'American Heritage MB', { awarded: 'True' }), ''].join('\r\n')));
   assert.match(none, /^\*\*No Scout has unfinished requirements for the American Heritage merit badge\.\*\*\n\n\*\*1 Scout has completed it:\*\*\n- \*\*Awarded\*\* \(1\): Ann Awarded/);
 });
+
+test('troop-wide merit badge summaries: most popular (with ties), top Scouts, totals; national questions are not troop questions', () => {
+  const csv = [HEAD,
+    row('4001', 'Ann', 'A', 'Merit Badges', 'First Aid MB'), row('4001', 'Ann', 'A', 'Merit Badges', 'Camping MB'), row('4001', 'Ann', 'A', 'Merit Badges', 'Cooking MB'),
+    row('4002', 'Ben', 'B', 'Merit Badges', 'First Aid MB'), row('4002', 'Ben', 'B', 'Merit Badges', 'Camping MB'),
+    row('4003', 'Cal', 'C', 'Merit Badges', 'First Aid MB', { approved: 'False' }),
+    row('4004', 'Dee', 'D', 'Scout Rank Requirements', '1a'),
+    ''].join('\r\n');
+  const m = buildModel(csv);
+  const q = (t) => parseAdvancementQuestion(t);
+  assert.deepEqual(q('What is the most popular merit badge earned for the Troop?'), { kind: 'mbSummary', view: 'badges' });
+  assert.deepEqual(q('Which Scout has the most merit badges?'), { kind: 'mbSummary', view: 'scouts' });
+  assert.deepEqual(q('How many merit badges has the troop earned?'), { kind: 'mbSummary', view: 'total' });
+  assert.deepEqual(q('What are the least popular merit badges?'), { kind: 'mbSummary', view: 'least' });
+  assert.equal(q('What is the most popular merit badge nationwide?'), null);
+  assert.equal(q('How many merit badges are required for Eagle?'), null);
+  assert.match(answerAdvancement(q('What is the most popular merit badge earned for the Troop?'), m), /\*\*Most popular merit badge: First Aid\*\*, earned by 3 Scouts \(out of 4\)/);
+  assert.match(answerAdvancement(q('Which Scout has the most merit badges?'), m), /\*\*Ann A has the most merit badges: 3\.\*\*/);
+  assert.match(answerAdvancement(q('How many merit badges has the troop earned?'), m), /\*\*The unit has 6 merit badges earned\*\*, across 3 different badges, by 3 Scouts \(out of 4\)/);
+  assert.match(answerAdvancement(q('What are the least popular merit badges?'), m), /\*\*Least-earned merit badge: Cooking\*\* \(1 Scout\)/);
+});

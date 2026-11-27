@@ -434,7 +434,7 @@ test("policy answer with zero valid citations is replaced by NO_MATCH + closest 
   const j = await (await chat(t, { message: "Lightning risk reduction thunder indoors", mode: "policy" })).json();
   assert.ok(!j.reply.includes("UNCITEDCLAIM"));
   assert.match(j.reply, /couldn't find this/); assert.match(j.reply, /Closest sections/);
-  assert.ok(j.reply.includes(lightning.url)); assert.ok(j.sources.length >= 1);
+  assert.ok(j.reply.includes(lightning.url)); assert.equal(j.sources.length, 0);
 });
 
 test("page mode works without sources; program_ideas label enforced end to end", async () => {

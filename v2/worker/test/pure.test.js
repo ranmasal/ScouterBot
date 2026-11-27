@@ -55,7 +55,7 @@ test("finalizeAnswer: sources limited to cited; label enforced; think stripped; 
   assert.ok(!b.reply.includes("No cites here"));
   assert.match(b.reply, /Closest sections/);
   assert.ok(b.reply.includes("(https://x/1)") && b.reply.includes("(https://x/2)"));
-  assert.deepEqual(b.sources.map((s) => s.id), [1, 2]);
+  assert.deepEqual(b.sources, [], "closest sections are in the reply text only (no duplicate list)");
   const c = finalizeAnswer({ raw: "Play tag.", mode: "program_ideas", chunks: [] });
   assert.ok(c.reply.startsWith(`**${SUGGESTION_LABEL}**`));
   const d = finalizeAnswer({ raw: `${SUGGESTION_LABEL}: tag`, mode: "program_ideas", chunks: [] });
