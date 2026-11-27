@@ -3,7 +3,8 @@ import { renderPreview } from './preview.js';
 import { getConfig, setBackendUrl, setExtraNames } from './storage.js';
 import { renderMarkdown } from './markdown.js';
 import { buildModel, ExportFormatError } from './advancement/model.js';
-import { parseAdvancementQuestion, answerAdvancement } from './advancement/query.js';
+import { answerAdvancement } from './advancement/query.js';
+import { routeQuestion } from './route.js';
 import { pullAdvancementExport, PullError } from './advancement/pull.js';
 import { buildPagePayload, createChatContext, resetContext, beginPageRead, checkTypedMessage, finalizeMessage, addSessionNames, scanBody, buildRedactedBody } from './privacy/index.js';
 
@@ -12,13 +13,6 @@ const state = { cfg: null, ctx: createChatContext(), busy: false, remaining: nul
 const ADV_TTL_MS = 30 * 60 * 1000; // troop data is reused for 30 minutes, in memory only
 const allExtra = () => [...state.cfg.extraNames, ...state.ctx.sessionNames];
 const SITES = /^https:\/\/(advancements|scoutbook|www|my)\.scouting\.org\//;
-const HINTS = {
-  auto: 'ScouterBot picks policy or program help from your question.',
-  policy: 'Answers only from the official guides, with citations.',
-  program_ideas: 'Creative ideas, clearly labelled as suggestions (not official).',
-  page: 'Reads the Scoutbook page you have open, hides names, and shows you what is sent first.',
-  troop: 'Answers from your troop’s Scoutbook Plus advancement, counted on this computer. Try: "Who still needs Tenderfoot 5a?", "What does Alex still need?", "Who is ready for a board of review?", "What needs to be awarded?". Names never leave your browser.',
-};
 
 function show(view) {
   for (const v of ['setup', 'chat', 'settings']) $(`view-${v}`).hidden = v !== view;
@@ -211,16 +205,13 @@ function describeError(e) {
 }
 
 async function send(text) {
-  const mode = new FormData($('form-chat')).get('mode') || 'auto';
   const ctx = state.ctx;
   showError(''); showNotice('');
   setBusy(true);
   try {
-    if (mode === 'troop' || mode === 'auto') {
-      const intent = parseAdvancementQuestion(text, { force: mode === 'troop' });
-      if (intent) return await answerTroop(text, intent);
-      if (mode === 'troop') { showError('In "My troop" mode, ask which Scouts have or need a rank, requirement or merit badge, for example "Who still needs Tenderfoot 5a?"'); return; }
-    }
+    const route = routeQuestion(text);
+    if (route.kind === 'troop') return await answerTroop(text, route.intent);
+    const mode = route.kind === 'page' ? 'page' : 'auto';
     let raw = null;
     if (mode === 'page') {
       raw = await readPage();
@@ -296,8 +287,6 @@ async function init() {
     if (t && !state.busy) send(t);
   });
   $('input').addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $('form-chat').requestSubmit(); } });
-  $('form-chat').addEventListener('change', () => { $('mode-hint').textContent = HINTS[new FormData($('form-chat')).get('mode')] || ''; });
-  $('mode-hint').textContent = HINTS.auto;
   show(state.cfg.backendUrl ? 'chat' : 'setup');
 }
 init();

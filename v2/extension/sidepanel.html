@@ -52,18 +52,9 @@
     </div>
     <div id="error" class="error" role="alert" hidden></div>
     <form id="form-chat" class="composer">
-      <p id="typed-note" class="fine typed-note"><strong>Check for names before sending.</strong> Do not type Scouts' or parents' names. ScouterBot hides the names it knows and warns about words that look like names, but it can miss names in lowercase or unusual spelling. <em>Exception: in <strong>My troop</strong>, names are fine. Those questions are answered on your computer and never sent.</em></p>
-      <fieldset class="modes">
-        <legend class="sr">Mode</legend>
-        <label><input type="radio" name="mode" value="auto" checked> <span>Auto</span></label>
-        <label><input type="radio" name="mode" value="policy"> <span>Policy</span></label>
-        <label><input type="radio" name="mode" value="program_ideas"> <span>Program ideas</span></label>
-        <label><input type="radio" name="mode" value="page"> <span>This page</span></label>
-        <label><input type="radio" name="mode" value="troop"> <span>My troop</span></label>
-      </fieldset>
-      <p id="mode-hint" class="fine"></p>
+      <p id="typed-note" class="fine typed-note">Ask about policy, program ideas, the Scoutbook page you have open, or your troop's advancement. ScouterBot works out which. <strong>Questions about your own Scouts</strong> ("What does Alex still need?") are answered on this computer, so names are fine there. Everything else goes to the ScouterBot server, so leave Scouts' and parents' names out (ScouterBot warns you if it spots one).</p>
       <div class="row">
-        <textarea id="input" rows="2" maxlength="2000" placeholder="Ask a question…" aria-label="Your question"></textarea>
+        <textarea id="input" rows="2" maxlength="2000" placeholder="e.g. Who still needs Tenderfoot 5a?  ·  What are the 8 points of Safe Swim Defense?" aria-label="Your question"></textarea>
         <button type="submit" id="btn-send" class="primary">Send</button>
       </div>
     </form>
