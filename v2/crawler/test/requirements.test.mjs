@@ -44,3 +44,14 @@ test('rank requirements grouped by top number in sort order; newest version chos
   assert.equal(topNumber('11b'), '11');
   assert.equal(newestVersion([{ versionId: 37, version: '2016' }, { versionId: 83, version: '2022' }, { versionId: 8, version: '2012' }]).versionId, 83);
 });
+
+import { isJunkChunk } from '../lib/sources.mjs';
+test('junk filters: back-of-book index and check-mark grids are dropped; normal text is kept', () => {
+  const idx = { text: 'Guide › 11.4.0.0 X\n' + Array.from({ length: 30 }, (_, i) => `term ${i % 9 + 1}.0.${i % 4}.${i % 7}`).join(', ') };
+  const grid = { text: 'Appendix › Age\nZip Lines ' + '√ '.repeat(60) + 'council use only' };
+  const prose = { text: 'Guide › 4.2.1.2 The Scout Is Tested\nThe Scout is tested by the unit leader, see 4.2.1.3 and 4.2.1.4 for details on how it works in practice.' };
+  assert.ok(isJunkChunk(idx, ['sectionIndex']));
+  assert.ok(isJunkChunk(grid, ['checkGrid']));
+  assert.ok(!isJunkChunk(prose, ['sectionIndex', 'checkGrid']));
+  assert.ok(!isJunkChunk(idx, []), 'rules are opt-in per source');
+});

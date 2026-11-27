@@ -35,7 +35,10 @@
         }
       ],
       "parser": {
-        "split": "flat"
+        "split": "flat",
+        "drop": [
+          "checkGrid"
+        ]
       }
     },
     {
@@ -54,6 +57,9 @@
         "headerPatterns": [
           "^\\d+\\s*\\|\\s*GUIDE TO ADVANCEMENT$",
           "^GUIDE TO ADVANCEMENT\\s*\\|\\s*\\d+$"
+        ],
+        "drop": [
+          "sectionIndex"
         ]
       }
     },

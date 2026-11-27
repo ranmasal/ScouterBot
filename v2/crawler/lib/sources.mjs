@@ -208,7 +208,29 @@ export async function buildSource(src, { loader, fetchedAt, log = () => {} }) {
       for (const s of sections) builder.add({ section: s.label, url: `${t.url}#page=${s.page}`, paras: s.paras });
     }
   }
-  return { chunks: builder.chunks, pages, warnings };
+  const before = builder.chunks.length;
+  const chunks = builder.chunks.filter((c) => !isJunkChunk(c, hints.drop || []));
+  if (chunks.length < before) log(`  dropped ${before - chunks.length} junk chunk(s) (${(hints.drop || []).join(', ')})`);
+  return { chunks, pages, warnings };
+}
+
+/**
+ * Junk filters, enabled per source with parser.drop:
+ *  - "sectionIndex": a back-of-book index (mostly lists of decimal section numbers), which would otherwise be cited as
+ *    whatever section it happened to follow.
+ *  - "checkGrid": a check-mark table flattened to text (rows of "√" with no readable row/column meaning).
+ */
+export function isJunkChunk(c, rules) {
+  const words = (c.text.match(/[A-Za-z]{3,}/g) || []).length || 1;
+  if (rules.includes('sectionIndex')) {
+    const refs = (c.text.match(/\b\d{1,2}\.\d\.\d\.\d{1,2}\b/g) || []).length;
+    if (refs >= 15 && refs / words > 0.25) return true;
+  }
+  if (rules.includes('checkGrid')) {
+    const checks = (c.text.match(/√/g) || []).length;
+    if (checks >= 20 && checks / words > 0.2) return true;
+  }
+  return false;
 }
 
 export { Fetcher };
