@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { setup } from "./helpers.js";
+import { validatePlan, extractJson } from "../src/interpret.js";
+
+const INSTALL = "11111111-2222-3333-4444-555555555555";
+const ask = (t, message, opts) => t.call("/api/interpret", { method: "POST", body: { installId: INSTALL, message }, ...opts });
+
+test("validatePlan: accepts each whitelisted op, rejects anything else", () => {
+  assert.deepEqual(validatePlan({ route: "troop", op: "item_status", item: { kind: "rank_requirement", name: "Tenderfoot", requirement: "5a" }, focus: "not_completed" }),
+    { route: "troop", op: "item_status", item: { kind: "rank_requirement", name: "Tenderfoot", requirement: "5a" }, focus: "not_completed" });
+  assert.deepEqual(validatePlan({ route: "troop", op: "earned_list", scout: null, of: "merit_badge", from: "2026-06-01", to: "2026-08-31" }),
+    { route: "troop", op: "earned_list", of: "merit_badge", scout: null, from: "2026-06-01", to: "2026-08-31" });
+  assert.deepEqual(validatePlan({ route: "troop", op: "scout_progress", scout: "Person 1", rank: null }), { route: "troop", op: "scout_progress", scout: "Person 1", rank: null });
+  assert.deepEqual(validatePlan({ route: "policy", extra: "ignored" }), { route: "policy" });
+  assert.deepEqual(validatePlan({ route: "clarify", question: "Do you mean started or not earned?" }), { route: "clarify", question: "Do you mean started or not earned?" });
+  for (const bad of [null, {}, { route: "hack" }, { route: "troop", op: "delete_all" }, { route: "troop", op: "item_status", item: { kind: "rank_requirement", name: "Tenderfoot" } },
+    { route: "troop", op: "scout_progress", scout: "Alex Avery" }, { route: "troop", op: "totals", of: "merit_badge", from: "June", to: null },
+    { route: "troop", op: "ranking", of: "merit_badge", order: "best", by: "item" }, { route: "clarify" }]) {
+    assert.equal(validatePlan(bad), null, JSON.stringify(bad));
+  }
+});
+
+test("extractJson: tolerates prose or fences around the object, rejects garbage", () => {
+  assert.deepEqual(extractJson('Sure!\n```json\n{"route":"policy"}\n```'), { route: "policy" });
+  assert.equal(extractJson("no json here"), null);
+});
+
+test("/api/interpret: returns the validated plan; malformed model output -> unknown; extension-only", async () => {
+  const t = setup({ chatImpl: () => ({ response: '{"route":"troop","op":"ranking","of":"merit_badge","order":"most","by":"item","limit":5}' }) });
+  const j = await (await ask(t, "What is our most popular merit badge?")).json();
+  assert.deepEqual(j, { route: "troop", op: "ranking", of: "merit_badge", order: "most", by: "item", limit: 5 });
+  const t2 = setup({ chatImpl: () => ({ response: '{"route":"troop","op":"run_sql","sql":"DROP"}' }) });
+  assert.deepEqual(await (await ask(t2, "x")).json(), { route: "unknown", reason: "unparsed" });
+  assert.equal((await ask(t, "x", { headers: { origin: "https://evil.example" } })).status, 403);
+  assert.equal((await ask(t, "")).status, 400);
+});
+
+test("/api/interpret: has its own daily cap and never logs the question", async () => {
+  const t = setup({ env: { DAILY_CAP: "1" }, chatImpl: () => ({ response: '{"route":"policy"}' }) });
+  const logs = []; const orig = console.log; console.log = (s) => logs.push(String(s));
+  try {
+    for (let i = 0; i < 3; i++) assert.equal((await (await ask(t, "SECRETQUESTION about policy")).json()).route, "policy");
+    assert.equal((await (await ask(t, "SECRETQUESTION")).json()).reason, "limit");
+  } finally { console.log = orig; }
+  assert.ok(!logs.some((l) => l.includes("SECRETQUESTION")));
+});
