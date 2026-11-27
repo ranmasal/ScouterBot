@@ -153,6 +153,7 @@ function askTroopConsent() {
   return new Promise((resolve) => {
     const box = $('consent');
     box.hidden = false;
+    box.scrollIntoView({ block: 'center' });
     const done = (v) => { box.hidden = true; $('consent-yes').removeEventListener('click', yes); $('consent-no').removeEventListener('click', no); if (v) state.troopOk = true; resolve(v); };
     const yes = () => done(true), no = () => done(false);
     $('consent-yes').addEventListener('click', yes);
@@ -169,11 +170,12 @@ async function troopData(fresh) {
 }
 
 async function answerTroop(text, intent) {
-  setBusy(false);
-  if (!(await askTroopConsent())) return;
-  setBusy(true, 'Getting your troop’s advancement…');
+  // Show the question right away so the leader sees it was received, even while the OK prompt is up.
   addUser(text);
   $('input').value = '';
+  setBusy(false);
+  if (!(await askTroopConsent())) { addBot('OK, I did not open Scoutbook Plus. Ask again when you want me to pull the report.', [], 'troop'); return; }
+  setBusy(true, state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS ? 'Counting…' : 'Getting your troop’s advancement from Scoutbook Plus…');
   const fresh = /\b(refresh|re-?pull|latest|up[\s-]?to[\s-]?date|again)\b/i.test(text);
   const adv = await troopData(fresh);
   const a = answerAdvancement(intent, adv.model, { unit: adv.unit, pulledAt: adv.pulledAt });

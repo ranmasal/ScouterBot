@@ -151,3 +151,19 @@ test('routing for the new kinds, and lookalike policy questions are left alone',
   for (const q of ['What does a Scout need for Tenderfoot?', 'What is a court of honor?', 'What does the Scoutmaster need to sign?',
     'What does my troop need for a campout?', 'How is a board of review conducted?']) assert.equal(parseAdvancementQuestion(q), null, q);
 });
+
+test('merit badge "outstanding requirements": lists Scouts who started but did not finish, with what they have done', () => {
+  const csv = [HEAD,
+    row('3001', 'Sam', 'Started', 'American Heritage Merit Badge Requirements', '1.'),
+    row('3001', 'Sam', 'Started', 'American Heritage Merit Badge Requirements', '2a.', { approved: 'False', date: '05/06/2026' }),
+    row('3002', 'Fin', 'Ished', 'Merit Badges', 'American Heritage MB'),
+    row('3002', 'Fin', 'Ished', 'American Heritage Merit Badge Requirements', '1.'),
+    row('3003', 'Nora', 'None', 'Scout Rank Requirements', '1a'),
+    ''].join('\r\n');
+  const i = parseAdvancementQuestion('How many Scouts have outstanding requirements for the American Heritage Merit Badge?');
+  assert.deepEqual(i, { kind: 'mb', want: 'partial', mbName: 'American Heritage' });
+  const a = answerAdvancement(i, buildModel(csv));
+  assert.match(a, /\*\*1 Scout has started the American Heritage merit badge but not finished it\*\* \(out of 3\)/);
+  assert.match(a, /- Sam Started: done 1, 2a \(last recorded 05\/06\/2026; 1 not yet approved\)/);
+  assert.match(a, /1 other Scout has not started it\./);
+});

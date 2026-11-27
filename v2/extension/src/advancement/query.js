@@ -2,11 +2,13 @@
 // Deliberately conservative: only questions about PEOPLE in the troop are routed here; "what are the requirements
 // for Tenderfoot?" stays a policy question for the server.
 import { SB_RANKS, mbKey, normReq, rankLabel, rankRequirementStatus, rankStatus, meritBadgeStatus, meritBadgeRequirementStatus,
-  needsAwarding, reviewReadiness, scoutRemaining, findScout } from './model.js';
+  needsAwarding, reviewReadiness, scoutRemaining, findScout, meritBadgeInProgress } from './model.js';
 
 const PEOPLE = /\b(who|whom|which\s+(?:of\s+(?:my|our|the)\s+)?(?:scouts?|youth|kids|boys|girls|members)|how\s+many\s+(?:of\s+(?:my|our|the)\s+)?(?:scouts?|youth|kids|boys|girls|members|of\s+(?:them|us))|list\s+(?:the\s+|all\s+|my\s+|our\s+)?(?:scouts?|youth|kids|members)|(?:scouts?|youth|kids)\s+(?:who|that)\s+(?:still\s+)?(?:need|have|has|are\s+missing|haven'?t|hasn'?t))\b/i;
 // "Who can sign off…", "who may approve…", "who needs to be present…" are policy questions about roles, not about Scouts.
 const POLICY_WHO = /\bwho\s+(?:can|may|could|should|must|shall|is\s+(?:allowed|able|responsible|required|qualified|authorized)|are\s+(?:allowed|able|responsible|required|qualified|authorized)|signs?|approves?|has\s+to|have\s+to|needs?\s+to|gets?\s+to|is\s+supposed|counts?\s+as|qualifies)\b/i;
+// "outstanding requirements", "in progress", "partials", "started but not finished"
+const PARTIAL = /\b(?:outstanding|in[\s-]?progress|partials?|partially|started|working\s+on|begun|unfinished|incomplete|part[\s-]?way)\b/i;
 const NEED = /\b(need|needs|needed|missing|still|hasn'?t|haven'?t|has\s+not|have\s+not|not\s+yet|without|lack|lacking|left|remaining|outstanding)\b/i;
 const HAS = /\b(has|have|earned|completed|complete|done|finished|signed\s+off|approved)\b/i;
 const REQ_NUM = /\b(?:requirement|req\.?|#)\s*#?\s*(\d{1,2}[a-z]?)\b|\b(\d{1,2}[a-z])\b/i;
@@ -55,7 +57,7 @@ export function parseAdvancementQuestion(text, { force = false } = {}) {
   if (mb) {
     // strip leading question words that the lazy match may have swallowed ("who needs first aid merit badge")
     const name = mb[1].replace(/^.*\b(?:need|needs|has|have|earned|completed|for|the|of|on|missing|done|finished|with|without)\s+/i, '').trim();
-    if (name) return req ? { kind: 'mbReq', want, mbName: name, req } : { kind: 'mb', want, mbName: name };
+    if (name) return req ? { kind: 'mbReq', want, mbName: name, req } : { kind: 'mb', want: PARTIAL.test(q) ? 'partial' : want, mbName: name };
   }
   for (const [idx, re] of RANK_PATTERNS) {
     if (re.test(q)) return req ? { kind: 'rankReq', want, rankIdx: idx, req } : { kind: 'rank', want, rankIdx: idx };
@@ -118,7 +120,14 @@ export function answerAdvancement(intent, model, meta = {}) {
     const key = resolveBadge(model, intent.mbName);
     if (!key) return { notFound: `No one in this unit has a "${intent.mbName}" merit badge recorded, so I can't tell whether that name is right. Check the badge name (for example "First Aid merit badge").` };
     const name = model.meritBadges.get(key);
-    if (intent.kind === 'mb') {
+    if (intent.kind === 'mb' && intent.want === 'partial') {
+      const r = meritBadgeInProgress(model, key);
+      parts.push(r.started.length
+        ? `**${plural(r.started.length, 'Scout has', 'Scouts have')} started the ${esc(name)} merit badge but not finished it** (out of ${total}):`
+        : `**No Scout has an unfinished ${esc(name)} merit badge.** Nobody has requirements recorded without the badge.`);
+      if (r.started.length) parts.push(r.started.map((e) => `- ${esc(e.s.name)}: done ${e.reqs.join(', ')} (last recorded ${e.last}${e.unapproved ? `; ${e.unapproved} not yet approved` : ''})`).join('\n'));
+      parts.push(`${plural(r.notStarted, 'other Scout has', 'other Scouts have')} not started it.`);
+    } else if (intent.kind === 'mb') {
       const r = meritBadgeStatus(model, key);
       if (intent.want === 'need') {
         parts.push(r.need.length ? `**${plural(r.need.length, 'Scout has', 'Scouts have')} not earned the ${esc(name)} merit badge** (out of ${total}):` : `**Every Scout has the ${esc(name)} merit badge.** ✅`);

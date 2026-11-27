@@ -206,3 +206,20 @@ export function findScout(model, text) {
   }
   return null;
 }
+
+/** Scouts who have some requirements of a merit badge recorded but have not earned it (partials). */
+export function meritBadgeInProgress(model, key) {
+  const display = model.meritBadges.get(key) || key;
+  const reqType = `${display} Merit Badge Requirements`;
+  const started = [];
+  let notStarted = 0;
+  for (const s of model.scouts) {
+    if (s.items.some((i) => i.type === 'Merit Badges' && mbKey(i.adv) === key)) continue; // earned (or marked complete)
+    const rows = s.items.filter((i) => i.type === reqType && i.req);
+    if (!rows.length) { notStarted++; continue; }
+    const reqs = [...new Set(rows.map((i) => i.req))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const last = rows.map((i) => i.date).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+    started.push({ s, reqs, last, unapproved: rows.filter((i) => !i.approved).length });
+  }
+  return { started, notStarted };
+}

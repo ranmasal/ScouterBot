@@ -32,11 +32,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function waitForLoad(tabId) {
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => { chrome.tabs.onUpdated.removeListener(fn); reject(new PullError('timeout', 'Scoutbook Plus took too long to load.')); }, LOAD_TIMEOUT_MS);
-    function fn(id, info, tab) {
-      if (id === tabId && info.status === 'complete') { clearTimeout(t); chrome.tabs.onUpdated.removeListener(fn); resolve(tab); }
-    }
+    let done = false;
+    const finish = (tab) => { if (done) return; done = true; clearTimeout(t); chrome.tabs.onUpdated.removeListener(fn); resolve(tab); };
+    const t = setTimeout(() => { if (done) return; done = true; chrome.tabs.onUpdated.removeListener(fn); reject(new PullError('timeout', 'Scoutbook Plus took too long to load.')); }, LOAD_TIMEOUT_MS);
+    function fn(id, info, tab) { if (id === tabId && info.status === 'complete') finish(tab); }
     chrome.tabs.onUpdated.addListener(fn);
+    // The page may already have finished loading before the listener was attached (fast/cached load).
+    chrome.tabs.get(tabId).then((tab) => { if (tab && tab.status === 'complete') finish(tab); }, () => {});
   });
 }
 
