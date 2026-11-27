@@ -1,0 +1,24 @@
+# Secrets: never commit
+*secrets*
+.dev.vars
+.env*
+
+# Dependencies and build output
+node_modules/
+.wrangler/
+.dryrun/
+
+# Logs and run output
+*.log
+deploy-log.txt
+model-test-results.txt
+crawler/crawl-output.txt
+crawler/dry-run-output.txt
+eval/report*.json
+
+# Scraped guide text (re-create with the crawler; not ours to redistribute)
+crawler/chunks-*.json
+
+# Scoutbook exports contain youth records: never commit
+*Advancement*.csv
+*BIAR*.csv

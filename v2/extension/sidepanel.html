@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>ScouterBot</title>
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+<header class="top">
+  <h1>ScouterBot</h1>
+  <span id="remaining" class="badge" hidden aria-live="polite"></span>
+  <span class="spacer"></span>
+  <button id="btn-new" type="button" class="ghost" hidden>New chat</button>
+  <button id="btn-settings" type="button" class="ghost" hidden aria-label="Settings">Settings</button>
+</header>
+
+<main>
+  <!-- First-run setup -->
+  <section id="view-setup" hidden aria-labelledby="setup-h">
+    <h2 id="setup-h">Connect to your backend</h2>
+    <p>ScouterBot answers from a small server your pack or troop owner runs. Paste its address (for example <code>https://scouterbot.yourname.workers.dev</code>).</p>
+    <form id="form-setup" novalidate>
+      <label for="setup-url">Backend URL</label>
+      <input id="setup-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://scouterbot.example.workers.dev" required>
+      <p id="setup-msg" class="msg" role="status"></p>
+      <button type="submit" class="primary">Connect</button>
+    </form>
+    <p class="fine">Chrome will ask you to allow ScouterBot to contact exactly that one address. No Scoutbook password or token is ever requested or stored.</p>
+  </section>
+
+  <!-- Chat -->
+  <section id="view-chat" hidden>
+    <div id="log" class="log" role="log" aria-live="polite" aria-label="Conversation"></div>
+    <div id="thinking" class="thinking" hidden role="status"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span> <span id="thinking-t">Thinking…</span></div>
+    <div id="consent" class="warn" role="alertdialog" aria-labelledby="consent-t" hidden>
+      <p id="consent-t">To answer this, ScouterBot will open Scoutbook Plus Reports in a background tab, click <strong>Advancements Export</strong> for the unit you are viewing, and read the file here. It only reads: nothing in Scoutbook is changed, no file is saved, and your Scouts' names are counted on this computer only and never sent to the ScouterBot server.</p>
+      <div class="row">
+        <button type="button" id="consent-yes" class="primary">OK, pull the report</button>
+        <button type="button" id="consent-no">Cancel</button>
+      </div>
+    </div>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <div id="warn" class="warn" role="alertdialog" aria-labelledby="warn-t" hidden>
+      <p id="warn-t"></p>
+      <div class="row">
+        <button type="button" id="warn-alias" class="primary">Replace with alias and send</button>
+        <button type="button" id="warn-edit">Edit message</button>
+        <button type="button" id="warn-asis">Send as typed</button>
+      </div>
+    </div>
+    <div id="error" class="error" role="alert" hidden></div>
+    <form id="form-chat" class="composer">
+      <p id="typed-note" class="fine typed-note"><strong>Check for names before sending.</strong> Do not type Scouts' or parents' names. ScouterBot hides the names it knows and warns about words that look like names, but it can miss names in lowercase or unusual spelling.</p>
+      <fieldset class="modes">
+        <legend class="sr">Mode</legend>
+        <label><input type="radio" name="mode" value="auto" checked> <span>Auto</span></label>
+        <label><input type="radio" name="mode" value="policy"> <span>Policy</span></label>
+        <label><input type="radio" name="mode" value="program_ideas"> <span>Program ideas</span></label>
+        <label><input type="radio" name="mode" value="page"> <span>This page</span></label>
+        <label><input type="radio" name="mode" value="troop"> <span>My troop</span></label>
+      </fieldset>
+      <p id="mode-hint" class="fine"></p>
+      <div class="row">
+        <textarea id="input" rows="2" maxlength="2000" placeholder="Ask a question…" aria-label="Your question"></textarea>
+        <button type="submit" id="btn-send" class="primary">Send</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Settings -->
+  <section id="view-settings" hidden aria-labelledby="set-h">
+    <h2 id="set-h">Settings</h2>
+    <form id="form-backend" novalidate>
+      <label for="set-url">Backend URL</label>
+      <input id="set-url" type="url" autocomplete="off" spellcheck="false">
+      <p id="set-msg" class="msg" role="status"></p>
+      <button type="submit">Save and test</button>
+    </form>
+    <form id="form-names">
+      <label for="set-names">Extra names to always hide</label>
+      <textarea id="set-names" rows="5" spellcheck="false" placeholder="One per line, e.g.&#10;Jamie Rivera&#10;Rivera, Jamie&#10;Adult: Pat Smith"></textarea>
+      <p class="fine">Names are guessed automatically from page tables and text (this is a heuristic and can miss some). Add anyone else here (nicknames, names that appear only in text). Stored only on this computer.</p>
+      <button type="submit">Save names</button>
+    </form>
+    <h3>Privacy</h3>
+    <ul class="fine">
+      <li>On the “This page” mode, names are replaced by aliases (Scout A, Adult B…) in your browser before anything is sent. This reduces, but cannot guarantee, removal of names: you review the full request first and must check it.</li>
+      <li>Counts are computed in your browser. The alias map is kept in memory only and is cleared by “New chat”, by saving names, and when you read a different page (the chat history is cleared with it).</li>
+      <li>Nothing is synced; no Scoutbook credentials or tokens are stored.</li>
+    </ul>
+    <button id="btn-back" type="button">Back to chat</button>
+  </section>
+</main>
+
+<dialog id="preview" aria-labelledby="pv-h">
+  <form method="dialog" id="form-preview">
+    <h2 id="pv-h">Review what will be sent</h2>
+    <p>This is the exact, complete request that will leave your browser (including chat history and your install id). Names are replaced by aliases, but this cannot be guaranteed: read it. <strong>Highlighted words might be names.</strong> Click one to treat it as a name and hide it. Nothing is sent until you press Send.</p>
+    <p id="pv-flags" class="fine" role="status"></p>
+    <p id="pv-note" class="fine"><strong>Names in lowercase or unusual spelling may not be caught - read every line.</strong></p>
+    <pre id="pv-json" tabindex="0"></pre>
+    <div class="row end">
+      <button value="cancel" type="submit" id="pv-cancel">Cancel</button>
+      <button value="send" type="submit" id="pv-send" class="primary">Send</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="src/sidepanel.js"></script>
+</body>
+</html>

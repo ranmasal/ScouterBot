@@ -1,0 +1,124 @@
+// Thin fetch handler. Logging policy (D13): only route, status and timing. Never message/history/page text, never error messages.
+import { getConfig } from "./config.js";
+import { createD1Store } from "./store.js";
+import { handleChat } from "./chat.js";
+import { ingest, deleteSource } from "./ingest.js";
+import { jsonResponse, errorBody, corsHeaders, isAdmin, readJson, isAllowedOrigin, isJsonContentType } from "./http.js";
+
+const STATS_TTL = 60; // seconds: health/admin-stats JSON is cached this long (Cache API)
+const cacheKey = (name) => new Request(`https://scouterbot.internal/cache/${name}`);
+
+export function makeDeps(env) {
+  const cache = globalThis.caches && globalThis.caches.default ? globalThis.caches.default : null;
+  // No fallback salt: if IP_SALT is unset the chat route fails closed (503 not_ready).
+  const deps = { store: createD1Store(env.DB), ai: env.AI, vectors: env.VECTORIZE, cfg: getConfig(env), now: () => new Date(), ipSalt: env.IP_SALT || "", cache };
+  deps.invalidate = () => invalidateStats(deps);
+  return deps;
+}
+
+/** Read-through cache for small JSON payloads. Cache failures never break the request. (Cache API is a no-op on *.workers.dev; it works on custom domains.) */
+async function cachedJson(deps, name, compute) {
+  const cache = deps.cache;
+  if (cache) {
+    try {
+      const hit = await cache.match(cacheKey(name));
+      if (hit) return await hit.json();
+    } catch { /* fall through */ }
+  }
+  const value = await compute();
+  if (cache) {
+    try {
+      await cache.put(cacheKey(name), new Response(JSON.stringify(value), { headers: { "content-type": "application/json", "cache-control": `public, max-age=${STATS_TTL}` } }));
+    } catch { /* ignore */ }
+  }
+  return value;
+}
+
+async function invalidateStats(deps) {
+  if (!deps.cache) return;
+  try { await Promise.all([deps.cache.delete(cacheKey("health")), deps.cache.delete(cacheKey("admin-stats"))]); } catch { /* ignore */ }
+}
+
+async function route(request, env, deps, url) {
+  const { pathname } = url;
+  const method = request.method;
+  const cors = corsHeaders(request.headers.get("origin"), pathname, deps.cfg.allowedExtensionIds);
+  const reply = (status, body, extra = {}) => jsonResponse(status, body, { ...cors, ...extra });
+
+  if (pathname.startsWith("/api/")) {
+    if (method === "OPTIONS") {
+      return Object.keys(cors).length ? new Response(null, { status: 204, headers: cors }) : new Response(null, { status: 403 });
+    }
+    if (pathname === "/api/health" && method === "GET") {
+      const body = await cachedJson(deps, "health", async () => {
+        const s = await deps.store.stats();
+        return { ok: true, chunks: s.chunks, sources: s.sources, indexUpdatedAt: s.indexUpdatedAt, chatModel: deps.cfg.chatModel, embedModel: deps.cfg.embedModel };
+      });
+      return reply(200, body);
+    }
+    if (pathname === "/api/chat" && method === "POST") {
+      // Cross-site abuse guard: only (configured) extension origins, and a JSON content type (forces a preflight).
+      if (!isAllowedOrigin(request.headers.get("origin"), deps.cfg.allowedExtensionIds)) {
+        return reply(403, errorBody("unauthorized", "Requests must come from the ScouterBot extension."));
+      }
+      if (!isJsonContentType(request.headers.get("content-type"))) {
+        return reply(403, errorBody("unauthorized", "Content-Type must be application/json."));
+      }
+      if (!deps.ipSalt) {
+        console.log(JSON.stringify({ route: pathname, error: "ip_salt_unset", hint: "run: wrangler secret put IP_SALT" }));
+        return reply(503, errorBody("not_ready", "The service is not fully configured yet."));
+      }
+      const j = await readJson(request, 250_000);
+      if (j.error) return reply(400, errorBody("bad_request", j.error));
+      const ip = request.headers.get("cf-connecting-ip") || "unknown"; // only CF-Connecting-IP; never X-Forwarded-For
+      const r = await handleChat(deps, j.value, ip);
+      const extra = r.status === 429 ? { "retry-after": String(r.body.error.retryAfterSeconds) } : {};
+      return reply(r.status, r.body, extra);
+    }
+    return reply(404, errorBody("bad_request", "Not found"));
+  }
+
+  if (pathname.startsWith("/admin/")) {
+    // No CORS on admin routes, ever.
+    if (!(await isAdmin(request, env))) return jsonResponse(401, errorBody("unauthorized", "Missing or invalid admin token"));
+    if (pathname === "/admin/ingest" && method === "POST") {
+      const j = await readJson(request, 1_000_000);
+      if (j.error) return jsonResponse(400, errorBody("bad_request", j.error));
+      const r = await ingest(deps, j.value);
+      return jsonResponse(r.status, r.body);
+    }
+    if (pathname === "/admin/stats" && method === "GET") {
+      const body = await cachedJson(deps, "admin-stats", async () => {
+        const s = await deps.store.stats();
+        return { ok: true, chunks: s.chunks, sources: s.sources, updatedAt: s.updatedAt, indexUpdatedAt: s.indexUpdatedAt, chatModel: deps.cfg.chatModel, embedModel: deps.cfg.embedModel };
+      });
+      return jsonResponse(200, body);
+    }
+    const m = /^\/admin\/source\/([^/]+)$/.exec(pathname);
+    if (m && method === "DELETE") {
+      const r = await deleteSource(deps, decodeURIComponent(m[1]));
+      return jsonResponse(r.status, r.body);
+    }
+    return jsonResponse(404, errorBody("bad_request", "Not found"));
+  }
+
+
+  return jsonResponse(404, errorBody("bad_request", "Not found"));
+}
+
+export async function handleRequest(request, env, deps = makeDeps(env)) {
+  const t0 = Date.now();
+  const url = new URL(request.url);
+  let res;
+  try {
+    res = await route(request, env, deps, url);
+  } catch (e) {
+    // Deliberately do not log e.message (could contain user text); only the error class.
+    console.log(JSON.stringify({ route: url.pathname, error: e && e.name ? e.name : "Error" }));
+    res = jsonResponse(502, errorBody("upstream", "Unexpected server error"), corsHeaders(request.headers.get("origin"), url.pathname, deps.cfg.allowedExtensionIds));
+  }
+  console.log(JSON.stringify({ route: url.pathname, method: request.method, status: res.status, ms: Date.now() - t0 }));
+  return res;
+}
+
+export default { fetch: (request, env) => handleRequest(request, env) };

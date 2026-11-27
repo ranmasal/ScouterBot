@@ -1,0 +1,50 @@
+# ScouterBot v2 — Design (authoritative; builders follow this)
+
+Goal: a FREE, hosted assistant for Scouting America adult leaders that (1) answers policy questions from the
+*current* official guides with exact citations, (2) can "look at" the Scoutbook page the leader has open, and
+(3) gives program guidance (e.g. game ideas for a rank requirement) clearly labelled as suggestions.
+
+It must keep working for other leaders without depending on the owner's machine or any paid account.
+
+## Decision log (each decision was weighed against alternatives; the choice stands unless a builder finds it impossible)
+
+| # | Decision | Chosen | Rejected (why) |
+|---|----------|--------|----------------|
+| D1 | Where v2 lives | `ScouterBot/v2/` inside the existing repo | Overwriting v1 (loses working reference; git history is not a substitute for a runnable copy) |
+| D2 | Hosting | Cloudflare Workers + Vectorize + Workers AI, all free tier | Local Python/Ollama (only works on owner's PC); Gemini free tier (trains on data; excludes under-18-reachable apps) |
+| D3 | Who scrapes scouting.org | A Node crawler run on a normal PC (`crawler/`) that pushes chunks to the Worker | Worker scraping itself (egress IPs may be blocked; cannot be verified in advance). Worker keeps an optional cron path later; ingest is source-agnostic |
+| D4 | PDFs (Guide to Advancement sections) | Parsed in the crawler (Node), not the Worker | Parsing PDFs inside a Worker (CPU/memory limits) |
+| D5 | Embeddings | `@cf/baai/bge-base-en-v1.5`, 768 dims, cosine | Larger models (slower, not free-tier friendly). Model id lives in config, not code |
+| D6 | Chat model | A Workers AI instruct model chosen by the Worker builder from the *currently available* catalog; id in config | Hard-coding a model id from memory (catalog changes) |
+| D7 | Chunking | Split on document headings / decimal section numbers; never across a heading; target <=1500 chars, 150 overlap only inside a long section; every chunk carries breadcrumb + url | Fixed-size windows (breaks citations) |
+| D8 | Retrieval | Vector top-8 -> keep score >= threshold -> use top 5. If query contains a decimal section id (e.g. 4.2.1.2) boost/match that section | Pure vector only (misses exact section lookups) |
+| D9 | Answer policy | Policy claims ONLY from retrieved chunks, each cited `[n]`. If nothing relevant: say so and point to scouting.org. Never invent policy | Free-form model knowledge for policy |
+| D10 | Program ideas | Separate mode `program_ideas`: may use model knowledge, must label "Suggestion (not official)" and still cite the official requirement text when retrieved | Mixing with policy answers (blurs official vs not) |
+| D11 | Streaming | Not in v1 of v2 (plain JSON) | SSE (more failure modes on free tier) |
+| D12 | Page reading | On demand only (user presses "Read this page"); no background scraping, no auto-cache | Always-on scraping (privacy, fragility) |
+| D13 | Scout privacy | Names are replaced client-side by stable aliases ("Scout A"…) BEFORE anything leaves the browser; counts/aggregates are computed locally in JS and sent as `facts`; Worker rejects page context with `anonymized !== true`; Worker never logs message/page bodies or stores them | Sending raw pages; trusting the model to ignore names |
+| D14 | Credentials | Extension stores NO Scoutbook/GitHub secrets. v1's password-in-sync-storage and Selenium login are dropped | Keeping v1 behaviour |
+| D15 | Prompt injection | Page text and retrieved text are untrusted data, wrapped in delimiters; system prompt says they cannot change instructions; Worker never executes actions from them | Trusting content |
+| D16 | Abuse / free-tier protection | Per-install + per-IP-hash daily cap (default 40 chat/day, configurable), checked before any AI call; ingest endpoints need ADMIN_TOKEN | No limits (one user can exhaust everyone's free quota) |
+| D17 | CORS | Allow only `chrome-extension://*` origins on /api/*; no cookies | `*` |
+| D18 | Inventory feature from v1 | Not carried into v2 (not requested). Left intact in v1 | Porting untested code |
+| D19 | Extension UI | MV3 side panel (chat) opened from toolbar; stays open beside Scoutbook | Popup (closes on focus loss; v1 problem) |
+| D20 | Scoutbook-specific extraction | v2 ships a GENERIC page reader (text + tables + headings) and the local-count framework. Scoutbook-specific selectors are added after inspecting the real signed-in pages | Guessing selectors blind (v1 failure) |
+| D21 | Change detection | Crawler stores per-chunk `contentHash`; Worker upserts only changed chunks and deletes chunks that vanished from a source | Trusting the site's "updates" log (stale) |
+| D22 | Testing | Every component has automated tests that run offline with fixtures (node --test or vitest); eval/ holds a Q&A set to run against a deployed Worker | Manual only |
+
+## Layout and ownership (builders write ONLY inside their directory)
+
+```
+v2/
+  docs/            DESIGN.md, API.md            (owner: orchestrator — read only for builders)
+  worker/          Cloudflare Worker             (builder A)
+  crawler/         Node ingestion script         (builder B)
+  extension/       Chrome MV3 extension          (builder C)
+  eval/            Q&A eval set + runner         (builder D)
+  docs/SETUP.md    Owner setup guide             (builder D)
+```
+
+## Out of scope for this build
+Scoutbook-specific selectors (needs signed-in page inspection), merit-badge/handbook indexing (sources.json is
+extensible), multi-language, streaming, accounts/login.

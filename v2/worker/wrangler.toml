@@ -1,0 +1,57 @@
+# ScouterBot v2 Worker. Every model id, threshold and cap lives in [vars] so you can change it
+# without touching code (edit, then run `npx wrangler deploy`).
+name = "scouterbot"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[ai]
+binding = "AI"
+
+[[vectorize]]
+binding = "VECTORIZE"
+index_name = "scouterbot-v2"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "scouterbot"
+# Paste the id printed by `npx wrangler d1 create scouterbot`
+database_id = "e72b85d3-b87c-4636-87e3-1ec86443aa9a"
+
+[vars]
+# D6: chat model. Chosen 2026-11-26 by testing every free Workers AI candidate on the real pipeline ("What are the eight points of Safe Swim Defense?").
+# GLM 4.7 Flash (thinking off) was the only model that listed all 8 points with descriptions and citations, every run (5-13 s, ~25-40 neurons).
+# Gemma 4, Llama 3.3 70B and Llama 4 Scout wrongly claimed the guide does not list the points; qwen3-30b and deepseek-r1 are deprecated; qwen3.8-27b timed out.
+CHAT_MODEL = "@cf/zai-org/glm-4.7-flash"
+# Tried automatically if the main model errors or returns empty text. Set to "" to disable.
+# Same model WITH thinking (CHAT_EXTRA_JSON only applies to the first attempt): slower (18-34 s) but also 8/8 in testing.
+CHAT_MODEL_FALLBACK = "@cf/zai-org/glm-4.7-flash"
+# D5: embeddings (768 dims, cosine). Must match how the Vectorize index was created.
+EMBED_MODEL = "@cf/baai/bge-base-en-v1.5"
+EMBED_DIMS = "768"
+EMBED_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
+# D8 retrieval
+RETRIEVE_TOP_K = "8"
+USE_TOP_N = "5"
+# Long sections are split into several chunks: pull in ALL chunks of the best-matching section(s), up to this many chunks of context.
+EXPAND_SECTIONS = "2"
+CONTEXT_MAX_CHUNKS = "12"
+# Starting guess, not calibrated: tune it with the eval set (see README "Calibrating MIN_SCORE").
+MIN_SCORE = "0.5"
+# D16 limits (per UTC day). IP cap is higher than the install cap because a whole troop can share one network.
+DAILY_CAP = "40"
+IP_DAILY_CAP = "120"
+# Whole-service ceiling that protects the free Workers AI budget (10,000 neurons/day). 0 = off.
+# Default 120: ~46 neurons per policy chat, ~100+ per page chat (see README "Free AI budget"); a fallback-model retry doubles that.
+GLOBAL_DAILY_CAP = "120"
+MAX_OUTPUT_TOKENS = "2500"
+# Per chat-model attempt wall-clock limit before trying the fallback model.
+MODEL_TIMEOUT_MS = "40000"
+# Merged into the MAIN chat model request only. Turns off GLM thinking: faster and cheaper, same accuracy in testing.
+CHAT_EXTRA_JSON = '{"chat_template_kwargs":{"enable_thinking":false}}'
+# "1" adds a 400-char raw model preview to the response diag. Debug only.
+DEBUG_DIAG = ""
+TEMPERATURE = "0.2"
+# Optional: comma-separated extension id(s) allowed to call /api/*. Empty = any well-formed chrome-extension origin.
+# Set it after loading the extension (chrome://extensions shows the id).
+ALLOWED_EXTENSION_IDS = ""

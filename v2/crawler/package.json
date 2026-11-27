@@ -1,0 +1,21 @@
+{
+  "name": "scouterbot-crawler",
+  "version": "2.0.0",
+  "description": "Volunteer tool: fetches official Scouting America guides and pushes cleaned chunks to the ScouterBot Worker.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "dry-run": "node crawl.mjs --dry-run"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "pdf-lib": "^1.17.1"
+  }
+}

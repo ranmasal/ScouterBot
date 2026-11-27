@@ -1,0 +1,9 @@
+{
+  "name": "scouterbot-extension",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ScouterBot v2 Chrome MV3 extension (no build step; npm is only for tests)",
+  "scripts": { "test": "node --test test/*.test.js", "icons": "node tools/make-icons.mjs" },
+  "devDependencies": { "jsdom": "^26.0.0" }
+}

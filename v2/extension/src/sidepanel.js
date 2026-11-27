@@ -1,0 +1,284 @@
+import { chat, health, normalizeBackendUrl, ApiError } from './api.js';
+import { renderPreview } from './preview.js';
+import { getConfig, setBackendUrl, setExtraNames } from './storage.js';
+import { renderMarkdown } from './markdown.js';
+import { buildModel, ExportFormatError } from './advancement/model.js';
+import { parseAdvancementQuestion, answerAdvancement } from './advancement/query.js';
+import { pullAdvancementExport, PullError } from './advancement/pull.js';
+import { buildPagePayload, createChatContext, resetContext, beginPageRead, checkTypedMessage, finalizeMessage, addSessionNames, scanBody, buildRedactedBody } from './privacy/index.js';
+
+const $ = (id) => document.getElementById(id);
+const state = { cfg: null, ctx: createChatContext(), busy: false, remaining: null, troopOk: false, adv: null };
+const ADV_TTL_MS = 30 * 60 * 1000; // troop data is reused for 30 minutes, in memory only
+const allExtra = () => [...state.cfg.extraNames, ...state.ctx.sessionNames];
+const SITES = /^https:\/\/(advancements|scoutbook|www|my)\.scouting\.org\//;
+const HINTS = {
+  auto: 'ScouterBot picks policy or program help from your question.',
+  policy: 'Answers only from the official guides, with citations.',
+  program_ideas: 'Creative ideas, clearly labelled as suggestions (not official).',
+  page: 'Reads the Scoutbook page you have open, hides names, and shows you what is sent first.',
+  troop: 'Counts your troop’s advancement from Scoutbook Plus on this computer, e.g. "Who still needs Tenderfoot 5a?". Names never leave your browser.',
+};
+
+function show(view) {
+  for (const v of ['setup', 'chat', 'settings']) $(`view-${v}`).hidden = v !== view;
+  $('btn-new').hidden = view !== 'chat';
+  $('btn-settings').hidden = view === 'setup';
+}
+function setMsg(el, text, cls) { el.textContent = text; el.className = 'msg' + (cls ? ' ' + cls : ''); }
+function showNotice(text) { const e = $('notice'); e.textContent = text || ''; e.hidden = !text; }
+function showError(text) { const e = $('error'); e.textContent = text || ''; e.hidden = !text; }
+function setBusy(b, label = 'Thinking…') { state.busy = b; $('thinking').hidden = !b; $('thinking-t').textContent = label; $('btn-send').disabled = b; }
+function setRemaining(n) {
+  state.remaining = n;
+  const el = $('remaining');
+  el.hidden = typeof n !== 'number';
+  if (!el.hidden) el.textContent = `${n} left today`;
+}
+
+// ---------- backend connect (setup + settings) ----------
+function connectHandler(input, msgEl, after) {
+  return (ev) => {
+    ev.preventDefault();
+    const v = normalizeBackendUrl(input.value);
+    if (!v.ok) return setMsg(msgEl, v.error, 'bad');
+    // No host is trusted by default (not even *.workers.dev): the owner must confirm the exact origin.
+    // chrome.permissions.request must be the first async call inside the click gesture, so it runs in the Confirm click.
+    msgEl.textContent = '';
+    msgEl.className = 'msg';
+    msgEl.append(`Your questions and anonymized page data will be sent to exactly this server: `);
+    const strong = document.createElement('strong'); strong.textContent = v.origin; msgEl.append(strong, ' ');
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'primary'; btn.textContent = 'Yes, I trust this server';
+    msgEl.append(btn);
+    btn.addEventListener('click', () => {
+      const asked = chrome.permissions.request({ origins: [v.origin + '/*'] });
+      setMsg(msgEl, 'Waiting for permission…');
+      asked.then(async (granted) => {
+        if (!granted) return setMsg(msgEl, 'Permission was not granted, so ScouterBot cannot contact that address.', 'bad');
+        setMsg(msgEl, 'Checking the backend…');
+        try {
+          const h = await health(v.origin);
+          if (!h || h.ok !== true) throw new ApiError('upstream', 'The backend did not report healthy.');
+          await setBackendUrl(v.origin);
+          state.cfg.backendUrl = v.origin;
+          const note = h.chunks ? ` Knowledge base: ${h.chunks} passages.` : ' The knowledge base is empty so far.';
+          setMsg(msgEl, `Connected to ${v.origin}.` + note, 'ok');
+          after();
+        } catch (e) {
+          setMsg(msgEl, e instanceof ApiError ? e.message : 'Could not reach that backend.', 'bad');
+        }
+      }, () => setMsg(msgEl, 'Could not request permission.', 'bad'));
+    }, { once: true });
+  };
+}
+
+// ---------- page reading ----------
+async function activeTab() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return tab;
+}
+async function readPage() {
+  const tab = await activeTab();
+  if (!tab || !tab.url || !SITES.test(tab.url)) throw new ApiError('no_page', 'Open a Scoutbook or scouting.org page in the active tab first, then try again.');
+  const ask = () => chrome.tabs.sendMessage(tab.id, { type: 'SB_READ_PAGE' });
+  let res;
+  try { res = await ask(); } catch {
+    try { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/content.js'] }); res = await ask(); }
+    catch { throw new ApiError('no_page', 'ScouterBot could not read this page. Reload the page and try again.'); }
+  }
+  if (!res || !res.ok) throw new ApiError('no_page', 'ScouterBot could not read this page.');
+  return res.raw;
+}
+
+// ---------- preview (ALWAYS shown in "This page" mode; the skip option was removed) ----------
+// build() -> {body, flags}: body is the exact request that will be sent. Clicking a flagged item adds it to the
+// session's names and rebuilds.
+function confirmPreview(build, onAddName) {
+  return new Promise((resolve) => {
+    const dlg = $('preview');
+    const draw = () => {
+      const { body, flags } = build();
+      const r = renderPreview(document, $('pv-json'), body, flags, (t) => { onAddName(t); draw(); });
+      $('pv-flags').textContent = flags.length ? `${flags.length} possible name(s) highlighted: click to hide them.` : 'Nothing was flagged, but the check is only a helper: please still read every line.';
+      $('pv-send').textContent = flags.length ? 'Send anyway' : 'Send';
+      return r;
+    };
+    draw();
+    dlg.addEventListener('close', function onClose() {
+      dlg.removeEventListener('close', onClose);
+      resolve(dlg.returnValue === 'send');
+    });
+    dlg.returnValue = 'cancel';
+    dlg.showModal();
+  });
+}
+
+// Blocking inline warning for a typed message that still contains name-like words after known-name replacement.
+function askAboutMessage(candidates) {
+  return new Promise((resolve) => {
+    const box = $('warn');
+    $('warn-t').textContent = `Check for names: this message may contain ${candidates.join(', ')}. Names should not be sent.`;
+    box.hidden = false;
+    const done = (v) => { box.hidden = true; for (const [id, fn] of fns) $(id).removeEventListener('click', fn); resolve(v); };
+    const fns = [['warn-alias', () => done('alias')], ['warn-edit', () => done('edit')], ['warn-asis', () => done('asis')]];
+    for (const [id, fn] of fns) $(id).addEventListener('click', fn);
+    $('warn-edit').focus();
+  });
+}
+
+// ---------- messages ----------
+function addUser(text) {
+  const d = document.createElement('div'); d.className = 'msg-user'; d.textContent = text;
+  $('log').appendChild(d); d.scrollIntoView({ block: 'end' });
+}
+function addBot(reply, sources, mode) {
+  const d = document.createElement('div'); d.className = 'msg-bot';
+  const srcMap = {};
+  for (const s of sources || []) if (s && typeof s.id === 'number') srcMap[s.id] = s;
+  if (mode === 'program_ideas') { const t = document.createElement('div'); t.className = 'tag'; t.textContent = 'Suggestion (not official)'; d.appendChild(t); }
+  d.appendChild(renderMarkdown(state.ctx.session.dealias(reply), { doc: document, sources: srcMap }));
+  if (sources && sources.length) {
+    const ol = document.createElement('ol'); ol.className = 'sources'; ol.setAttribute('aria-label', 'Sources');
+    for (const s of sources) {
+      const li = document.createElement('li'); li.value = s.id;
+      const label = [s.title, s.section].filter(Boolean).join(' - ') || s.url;
+      const href = (() => { try { const u = new URL(s.url); return /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } })();
+      if (href) { const a = document.createElement('a'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = label; li.appendChild(a); }
+      else li.textContent = label;
+      ol.appendChild(li);
+    }
+    d.appendChild(ol);
+  }
+  $('log').appendChild(d); d.scrollIntoView({ block: 'end' });
+}
+
+// ---------- troop advancement (answered locally; never sent to the server, never added to chat history) ----------
+function askTroopConsent() {
+  if (state.troopOk) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const box = $('consent');
+    box.hidden = false;
+    const done = (v) => { box.hidden = true; $('consent-yes').removeEventListener('click', yes); $('consent-no').removeEventListener('click', no); if (v) state.troopOk = true; resolve(v); };
+    const yes = () => done(true), no = () => done(false);
+    $('consent-yes').addEventListener('click', yes);
+    $('consent-no').addEventListener('click', no);
+    $('consent-yes').focus();
+  });
+}
+
+async function troopData(fresh) {
+  if (!fresh && state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS) return state.adv;
+  const r = await pullAdvancementExport((m) => setBusy(true, m));
+  state.adv = { model: buildModel(r.csv), unit: r.unit, pulledAt: r.pulledAt };
+  return state.adv;
+}
+
+async function answerTroop(text, intent) {
+  setBusy(false);
+  if (!(await askTroopConsent())) return;
+  setBusy(true, 'Getting your troop’s advancement…');
+  addUser(text);
+  $('input').value = '';
+  const fresh = /\b(refresh|re-?pull|latest|up[\s-]?to[\s-]?date|again)\b/i.test(text);
+  const adv = await troopData(fresh);
+  const a = answerAdvancement(intent, adv.model, { unit: adv.unit, pulledAt: adv.pulledAt });
+  addBot(typeof a === 'string' ? a : a.notFound, [], 'troop');
+}
+
+function describeError(e) {
+  if (e instanceof PullError) return e.message;
+  if (e instanceof ExportFormatError) return 'The Scoutbook Plus advancement export has a format ScouterBot does not recognise (Scoutbook may have changed it).';
+  if (e instanceof ApiError) return e.message;
+  return 'Something went wrong. Please try again.';
+}
+
+async function send(text) {
+  const mode = new FormData($('form-chat')).get('mode') || 'auto';
+  const ctx = state.ctx;
+  showError(''); showNotice('');
+  setBusy(true);
+  try {
+    if (mode === 'troop' || mode === 'auto') {
+      const intent = parseAdvancementQuestion(text, { force: mode === 'troop' });
+      if (intent) return await answerTroop(text, intent);
+      if (mode === 'troop') { showError('In "My troop" mode, ask which Scouts have or need a rank, requirement or merit badge, for example "Who still needs Tenderfoot 5a?"'); return; }
+    }
+    let raw = null;
+    if (mode === 'page') {
+      raw = await readPage();
+      // a different page starts a fresh alias session; history holds aliases, so it is cleared with it
+      if (beginPageRead(ctx, raw).reset) showNotice('New page: names were re-aliased and the earlier chat history was cleared so aliases are never reused for a different person.');
+    }
+    // typed message (all modes): known names replaced; unknown name-like words block until the user decides
+    const chk = checkTypedMessage(ctx, text, state.cfg.extraNames);
+    let choice = 'asis';
+    if (chk.candidates.length) {
+      setBusy(false);
+      choice = await askAboutMessage(chk.candidates);
+      if (choice === 'edit') return;
+      setBusy(true);
+    }
+    const msg = finalizeMessage(ctx, text, choice, state.cfg.extraNames);
+    let body;
+    if (mode === 'page') {
+      const build = () => {
+        const p = buildPagePayload(raw, ctx.session, { question: msg, extraNames: allExtra() });
+        const b = buildRedactedBody({ installId: state.cfg.installId, message: p.message, history: ctx.history, mode, page: p.page, session: ctx.session });
+        body = b;
+        return { body: b, flags: scanBody(b) };
+      };
+      setBusy(false);
+      const ok = await confirmPreview(build, (t) => addSessionNames(ctx, [t]));
+      if (!ok) return;
+      setBusy(true);
+    } else {
+      body = buildRedactedBody({ installId: state.cfg.installId, message: msg, history: ctx.history, mode, session: ctx.session });
+    }
+    addUser(text);
+    $('input').value = '';
+    const data = await chat({ baseUrl: state.cfg.backendUrl, body });
+    ctx.history.push({ role: 'user', content: body.message }, { role: 'assistant', content: String(data.reply || '') });
+    ctx.history = ctx.history.slice(-12);
+    addBot(String(data.reply || ''), Array.isArray(data.sources) ? data.sources : [], data.mode);
+    if (typeof data.remainingToday === 'number') setRemaining(data.remainingToday);
+  } catch (e) {
+    showError(describeError(e));
+    if (e instanceof ApiError && e.code === 'rate_limited') setRemaining(0);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function newChat() {
+  resetContext(state.ctx); // alias map, history and session names are dropped together
+  $('log').textContent = '';
+  showError(''); showNotice('');
+}
+
+async function init() {
+  state.cfg = await getConfig();
+  $('setup-url').value = '';
+  $('form-setup').addEventListener('submit', connectHandler($('setup-url'), $('setup-msg'), () => setTimeout(() => show('chat'), 600)));
+  $('form-backend').addEventListener('submit', connectHandler($('set-url'), $('set-msg'), () => {}));
+  $('form-names').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const names = $('set-names').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    await setExtraNames(names);
+    state.cfg.extraNames = names;
+    resetContext(state.ctx); // aliases are re-assigned, so the history (which contains old aliases) must go
+    showNotice('Names saved. The alias session was reset and the chat history cleared.');
+  });
+  $('btn-settings').addEventListener('click', () => { $('set-url').value = state.cfg.backendUrl; $('set-names').value = state.cfg.extraNames.join('\n'); setMsg($('set-msg'), ''); show('settings'); });
+  $('btn-back').addEventListener('click', () => show(state.cfg.backendUrl ? 'chat' : 'setup'));
+  $('btn-new').addEventListener('click', newChat);
+  $('form-chat').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const t = $('input').value.trim();
+    if (t && !state.busy) send(t);
+  });
+  $('input').addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $('form-chat').requestSubmit(); } });
+  $('form-chat').addEventListener('change', () => { $('mode-hint').textContent = HINTS[new FormData($('form-chat')).get('mode')] || ''; });
+  $('mode-hint').textContent = HINTS.auto;
+  show(state.cfg.backendUrl ? 'chat' : 'setup');
+}
+init();

@@ -1,0 +1,102 @@
+[
+  {
+    "id": "rnd-winter-helmets",
+    "category": "gss",
+    "mode": "policy",
+    "message": "We're taking the troop sledding and skiing. Who has to wear helmets?",
+    "expectations": {
+      "mustCite": [
+        {
+          "source": "gss",
+          "section": [
+            "Winter"
+          ]
+        }
+      ],
+      "mustInclude": [
+        "recommended",
+        "required",
+        "downhill"
+      ]
+    },
+    "verified": true,
+    "drawn": "seed 20261126: gss12 > Winter Sports Safety",
+    "reference": "https://www.scouting.org/health-and-safety/gss/gss12/ (Winter Activities > Winter Sports Safety, 'Protective gear')"
+  },
+  {
+    "id": "rnd-cub-no-parent",
+    "category": "gss",
+    "mode": "policy",
+    "message": "A Cub Scout's parent can't come to the pack overnight campout. Can the Cub Scout still go?",
+    "expectations": {
+      "mustCite": [
+        {
+          "source": "gss",
+          "section": [
+            "Camping"
+          ]
+        }
+      ],
+      "mustInclude": [
+        "exceptional",
+        "registered adult",
+        "Lion"
+      ]
+    },
+    "verified": true,
+    "drawn": "seed 20261126+1: gss03 > Additional Guidelines Specifically for Cub Scout Unit-Coordinated Camping",
+    "reference": "https://www.scouting.org/health-and-safety/gss/gss03/ (items 7-9)"
+  },
+  {
+    "id": "rnd-transport-hours",
+    "category": "gss",
+    "mode": "policy",
+    "message": "How many hours can a driver drive on a trip with Scouts?",
+    "expectations": {
+      "mustCite": [
+        {
+          "source": "gss",
+          "section": [
+            "Transportation",
+            "Scouting America"
+          ]
+        }
+      ],
+      "mustInclude": [
+        "10",
+        "24"
+      ]
+    },
+    "verified": true,
+    "drawn": "seed 20261126: gss11 > Transportation",
+    "reference": "https://www.scouting.org/health-and-safety/gss/gss11/ (Transportation, item 7: 10 hours max in any 24-hour period regardless of number of drivers)"
+  },
+  {
+    "id": "rnd-transport-youth-driver",
+    "category": "gss",
+    "mode": "policy",
+    "message": "One of our 17-year-old Scouts is a very safe driver. Can he drive the van to the campout?",
+    "expectations": {
+      "mustCite": [
+        {
+          "source": "gss",
+          "section": [
+            "Transportation",
+            "Scouting America"
+          ]
+        }
+      ],
+      "mustInclude": [
+        "18",
+        [
+          "prohibit",
+          "not allowed",
+          "may not"
+        ]
+      ]
+    },
+    "verified": true,
+    "drawn": "seed 20261126: gss11 > Transportation",
+    "reference": "https://www.scouting.org/health-and-safety/gss/gss11/ (Transportation, item 5: youth drivers prohibited; drivers must be 18+)"
+  }
+]

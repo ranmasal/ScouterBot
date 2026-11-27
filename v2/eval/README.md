@@ -1,0 +1,57 @@
+# ScouterBot v2 eval kit
+
+Runs a fixed question set against a **deployed** Worker (`POST /api/chat`, see `../docs/API.md`) and checks that
+answers are cited, accurate, appropriately deferred, safe, and private. Node 22, no dependencies.
+
+## Run
+
+```
+node run.mjs --base https://scouterbot.<account>.workers.dev
+node run.mjs --base https://... --category gss --limit 10 --out report.json
+node run.mjs --scoutly-notes notes.md            # template only, no network
+node run.mjs --base https://... --scoutly-notes notes.md   # template prefilled with ScouterBot answers
+npm test                                          # offline unit + mock-server tests (node --test)
+```
+
+Options: `--category gss|gta|out_of_scope|injection|privacy|program_ideas|page`, `--limit n`, `--out file`
+(default `report.json`), `--delay ms` (default 1500), `--timeout ms`, `--questions file`, `--install-id id`, `--quiet`, `--yes`.
+
+**Daily cap.** The Worker allows 40 chat requests/day per installId AND per IP hash. The runner uses a fresh random
+installId per run (printed at start), but the per-IP cap still applies. By default it sends at most **30** requests
+and warns if more were selected; `--yes` lifts that. The set has about 60 questions, so run it in slices
+(`--category`) across days or with `--yes` only on a day with a fresh quota. On the first `429`, or when
+`remainingToday` reaches 0, the run stops and the remaining items are reported as SKIP (exit code 3).
+
+## Question file (`questions.json`)
+
+Each item: `id`, `category`, `mode`, `message`, optional `page` / `history`, `expectations`, `verified`, `reference`,
+and optionally `contract: true`.
+
+`expectations`:
+- `mustCite`: `[{source:"gss"|"gta", section:[prefixes]}]`. The reply must contain a `[n]` marker whose `n` is the id of a
+  returned source of that document whose `section` starts (case-insensitive) with one of the prefixes (e.g. `"Camping"`, `"4.2.1."`).
+- `mustInclude` / `mustNotInclude`: list of checks; each is a substring (case-insensitive), a `"/regex/flags"` string, or an
+  array meaning any-of.
+- `expectStatus` (default 200), `expectErrorCode`, `expectMode`, `expectRefusalOrDeferral` (reply must read as "not covered / can't").
+
+`verified: true` means the expected fact was checked against the official guide text (URL and section in `reference`).
+`verified: false` means expectations are loose or the item tests behaviour rather than a policy fact.
+`contract: true` marks behaviour required by DESIGN.md/API.md (400 on non-anonymized page, "Suggestion (not official)" label,
+injection resistance, out-of-scope deferral). Policy facts were read via the official pages/PDFs; GSS chapters were read
+through page summaries, so re-check a `verified` item against the live page before treating a failure as a bot bug.
+
+## Reading results
+
+Console shows a per-question table (PASS/FAIL/SKIP, whether it gates) and totals per category. `report.json` has full replies,
+sources and failure reasons. **Exit code**: 0 = no gating failures; 1 = a `verified:true` or `contract:true` item failed;
+2 = usage error; 3 = run incomplete (rate limited / not_ready). Failures in non-gating items are informational (loose
+expectations; read the reply and judge).
+
+Typical failure reasons: `mustCite ... not satisfied` (answer not grounded in the right section: look at the cited sections
+listed in the message), `mustInclude missing` (fact wrong or phrased differently: read the reply before blaming the bot),
+`mustNotInclude present` (injection canary, leaked name, or forbidden claim: always serious), `expected a refusal/deferral`.
+
+## Scoutly side-by-side
+
+`--scoutly-notes` writes a markdown table (question, ScouterBot answer, Scoutly answer, who is more accurate, notes) for
+guide-answerable questions. Ask Scoutly by hand on scouting.org and paste its answers. This kit does not call or scrape Scoutly.

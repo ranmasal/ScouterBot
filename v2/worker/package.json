@@ -1,0 +1,14 @@
+{
+  "name": "scouterbot-worker",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --no-warnings test/*.test.js",
+    "deploy": "wrangler deploy",
+    "dryrun": "wrangler deploy --dry-run --outdir=.dryrun"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

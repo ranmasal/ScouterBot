@@ -1,0 +1,97 @@
+// Network layer. Talks ONLY to the configured backend. Never logs message bodies.
+export class ApiError extends Error {
+  constructor(code, message, extra = {}) { super(message); this.name = 'ApiError'; this.code = code; Object.assign(this, extra); }
+}
+
+/** Validate a backend URL typed by the owner. Returns {ok, origin, error}. */
+export function normalizeBackendUrl(input) {
+  let s = String(input || '').trim();
+  if (!s) return { ok: false, error: 'Enter the backend URL.' };
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s;
+  let u;
+  try { u = new URL(s); } catch { return { ok: false, error: 'That does not look like a valid URL.' }; }
+  if (u.protocol !== 'https:') return { ok: false, error: 'The backend URL must start with https://' };
+  if (u.username || u.password) return { ok: false, error: 'Do not put credentials in the URL.' };
+  if (!u.hostname.includes('.') || /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) || u.hostname === 'localhost') return { ok: false, error: 'Use a real https host name (for example https://scouterbot.yourname.workers.dev).' };
+  // No host is trusted specially (including *.workers.dev): the UI shows the exact origin and the owner must confirm it.
+  return { ok: true, origin: u.origin };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function request(base, path, { method = 'GET', body, timeoutMs = 45000, fetchImpl = globalThis.fetch, retryDelayMs = 400 } = {}) {
+  const url = base.replace(/\/+$/, '') + path;
+  const init = { method, headers: { Accept: 'application/json' }, credentials: 'omit', cache: 'no-store', redirect: 'error' };
+  if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
+  let lastErr;
+  // Only GETs are retried. A POST (/api/chat) may have reached the server and been counted against the daily cap.
+  const attempts = method === 'GET' ? 2 : 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const ctl = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs);
+    try {
+      const res = await fetchImpl(url, { ...init, signal: ctl.signal });
+      clearTimeout(timer);
+      return await parse(res);
+    } catch (e) {
+      clearTimeout(timer);
+      if (e instanceof ApiError) throw e;
+      if (timedOut) throw new ApiError('timeout', 'The assistant took too long to answer. Please try again.');
+      lastErr = e;
+      if (attempt < attempts - 1) { await sleep(retryDelayMs); continue; }
+    }
+  }
+  throw new ApiError('offline', 'Cannot reach the backend. Check your connection and the backend URL in Settings.', { cause: lastErr && lastErr.name });
+}
+
+async function parse(res) {
+  let data = null;
+  try { data = await res.json(); } catch { /* not json */ }
+  if (res.ok && data && typeof data === 'object') return data;
+  const err = data && data.error;
+  const code = (err && err.code) || (res.status === 429 ? 'rate_limited' : res.status === 503 ? 'not_ready' : res.status === 401 ? 'unauthorized' : res.status === 400 ? 'bad_request' : 'upstream');
+  const retry = (err && err.retryAfterSeconds) ?? (data && data.retryAfterSeconds) ?? (Number(res.headers && res.headers.get && res.headers.get('Retry-After')) || undefined);
+  throw new ApiError(code, friendlyMessage(code, err && err.message, retry), { status: res.status, retryAfterSeconds: retry });
+}
+
+export function formatRetry(sec) {
+  if (!sec || sec < 1) return 'later';
+  if (sec < 90) return `in ${Math.ceil(sec)} seconds`;
+  if (sec < 5400) return `in about ${Math.round(sec / 60)} minutes`;
+  return `in about ${Math.round(sec / 3600)} hours`;
+}
+
+export function friendlyMessage(code, serverMsg, retry) {
+  switch (code) {
+    case 'rate_limited': return `You have reached today's question limit. Try again ${formatRetry(retry)}.`;
+    case 'not_ready': return 'The knowledge base is not loaded yet. The owner needs to run the crawler/ingest first.';
+    case 'unauthorized': return 'The backend refused this request.';
+    case 'bad_request': return `The backend could not accept that request${serverMsg ? ': ' + serverMsg : '.'}`;
+    default: return 'The assistant had a problem answering. Please try again in a moment.';
+  }
+}
+
+/** POST /api/chat. `history` is trimmed to the last 6 turns. */
+export function buildChatBody({ installId, message, history = [], mode = 'auto', page }) {
+  const body = {
+    message,
+    installId,
+    history: history.slice(-6).map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.content).slice(0, 2000) })),
+    mode,
+  };
+  if (page) {
+    if (page.anonymized !== true) throw new ApiError('bad_request', 'Page context must be anonymized before sending.');
+    body.page = page;
+  }
+  return body;
+}
+
+/** Send a request. Pass `body` (exactly what the Preview showed) or the loose fields. */
+export async function chat({ baseUrl, installId, message, history = [], mode = 'auto', page, body: prebuilt, fetchImpl, timeoutMs }) {
+  const body = prebuilt || buildChatBody({ installId, message, history, mode, page });
+  if (prebuilt && body.page && body.page.anonymized !== true) throw new ApiError('bad_request', 'Page context must be anonymized before sending.');
+  return request(baseUrl, '/api/chat', { method: 'POST', body, fetchImpl, timeoutMs: timeoutMs ?? 60000 });
+}
+
+export const health = (baseUrl, opts = {}) => request(baseUrl, '/api/health', { timeoutMs: 15000, ...opts });

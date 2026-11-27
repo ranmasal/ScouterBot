@@ -1,0 +1,38 @@
+{
+  "_help": "Each source: id (becomes Chunk.source), docTitle, type html|pdf, and where to fetch. 'urls' entries are a plain URL string, {url,title} or {pattern,from,to,pad,skip}. 'probe' (pdf only) tries pattern with n=start,start+1,... until a 404. 'toc' (html only) is a table-of-contents page used to find #anchors. 'parser' holds hints, see README.",
+  "sources": [
+    {
+      "id": "gss",
+      "docTitle": "Guide to Safe Scouting",
+      "type": "html",
+      "toc": "https://www.scouting.org/health-and-safety/gss/toc/",
+      "urls": [
+        "https://www.scouting.org/health-and-safety/gss/",
+        { "pattern": "https://www.scouting.org/health-and-safety/gss/gss{n}/", "from": 1, "to": 14, "pad": 2, "skip": [9] },
+        "https://www.scouting.org/health-and-safety/gss/bsa-scouter-code-of-conduct/",
+        "https://www.scouting.org/health-and-safety/gss/exploring-program/"
+      ],
+      "parser": { "h1Strip": "^Chapter\\s+\\d+\\s*[:.\\-–—]\\s*" }
+    },
+    {
+      "id": "gss-appendix",
+      "docTitle": "Guide to Safe Scouting Appendix",
+      "type": "pdf",
+      "urls": [
+        { "url": "https://filestore.scouting.org/filestore/HealthSafety/pdf/680-685.pdf", "title": "Age Appropriate Guidelines" }
+      ],
+      "parser": { "split": "flat" }
+    },
+    {
+      "id": "gta",
+      "docTitle": "Guide to Advancement 2025",
+      "type": "pdf",
+      "probe": { "pattern": "https://filestore.scouting.org/filestore/pdf/gta-section-{n}.pdf", "start": 1, "min": 1, "max": 40 },
+      "parser": {
+        "split": "decimal",
+        "preambleLabel": "Section {n}",
+        "headerPatterns": ["^\\d+\\s*\\|\\s*GUIDE TO ADVANCEMENT$", "^GUIDE TO ADVANCEMENT\\s*\\|\\s*\\d+$"]
+      }
+    }
+  ]
+}
