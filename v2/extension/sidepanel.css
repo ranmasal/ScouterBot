@@ -54,3 +54,5 @@ mark.flag { background: #ffd54a; color: #000; cursor: pointer; border-radius: 2p
 #pv-json { white-space: pre-wrap; word-break: break-word; max-height: 50vh; overflow: auto; }
 
 .typed-note { border-left: 3px solid #b26a00; padding-left: .5rem; }
+.feedback { display:flex; align-items:center; gap:6px; margin-top:6px; font-size:12px; color:var(--muted); }
+.feedback button { padding:2px 6px; font-size:14px; line-height:1; }

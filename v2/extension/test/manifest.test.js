@@ -14,7 +14,7 @@ test('MV3 basics', () => {
 test('minimal permissions', () => {
   assert.deepEqual([...m.permissions].sort(), ['activeTab', 'scripting', 'sidePanel', 'storage']);
   // Content scripts run on SITES only; reportspd is fetch-only (the troop Advancements Export), never scripted.
-  assert.deepEqual(m.host_permissions, [...SITES, 'https://reportspd.scouting.org/*']);
+  assert.deepEqual(m.host_permissions, [...SITES, 'https://reportspd.scouting.org/*', 'https://scouterbot.scouterbot.workers.dev/*']);
   assert.ok(m.content_scripts.every((c) => c.matches.every((u) => SITES.includes(u))));
   assert.deepEqual(m.optional_host_permissions, ['https://*/*']);
   assert.ok(!('optional_permissions' in m) && !('externally_connectable' in m));

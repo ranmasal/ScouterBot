@@ -1,4 +1,4 @@
-import { chat, health, normalizeBackendUrl, ApiError } from './api.js';
+import { chat, health, feedback, normalizeBackendUrl, ApiError } from './api.js';
 import { renderPreview } from './preview.js';
 import { getConfig, setBackendUrl, setExtraNames } from './storage.js';
 import { renderMarkdown } from './markdown.js';
@@ -150,6 +150,7 @@ function addBot(reply, sources, mode) {
     d.appendChild(ol);
   }
   $('log').appendChild(d); d.scrollIntoView({ block: 'end' });
+  return d;
 }
 
 // ---------- troop advancement (answered locally; never sent to the server, never added to chat history) ----------
@@ -183,6 +184,23 @@ async function answerTroop(text, intent) {
   const adv = await troopData(fresh);
   const a = answerAdvancement(intent, adv.model, { unit: adv.unit, pulledAt: adv.pulledAt });
   addBot(typeof a === 'string' ? a : a.notFound, [], 'troop');
+}
+
+// Right/wrong buttons under server answers. Only the verdict, mode and cited section titles are sent.
+function addFeedback(el, mode, sources) {
+  if (!el) return;
+  const row = document.createElement('div'); row.className = 'feedback';
+  const label = document.createElement('span'); label.textContent = 'Was this right?';
+  row.append(label);
+  for (const [verdict, text, title] of [['up', '👍', 'Yes, this answer was right'], ['down', '👎', 'No, this answer was wrong or incomplete']]) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'ghost'; b.textContent = text; b.title = title; b.setAttribute('aria-label', title);
+    b.addEventListener('click', () => {
+      row.textContent = verdict === 'down' ? 'Thanks. This answer was flagged for review (your question was not sent).' : 'Thanks!';
+      feedback(state.cfg.backendUrl, { installId: state.cfg.installId, verdict, mode, sections: sources.map((s) => [s.title, s.section].filter(Boolean).join(' › ')) }).catch(() => {});
+    }, { once: true });
+    row.append(b);
+  }
+  el.appendChild(row);
 }
 
 function describeError(e) {
@@ -239,7 +257,8 @@ async function send(text) {
     const data = await chat({ baseUrl: state.cfg.backendUrl, body });
     ctx.history.push({ role: 'user', content: body.message }, { role: 'assistant', content: String(data.reply || '') });
     ctx.history = ctx.history.slice(-12);
-    addBot(String(data.reply || ''), Array.isArray(data.sources) ? data.sources : [], data.mode);
+    const srcs = Array.isArray(data.sources) ? data.sources : [];
+    addFeedback(addBot(String(data.reply || ''), srcs, data.mode), data.mode, srcs);
     if (typeof data.remainingToday === 'number') setRemaining(data.remainingToday);
   } catch (e) {
     showError(describeError(e));

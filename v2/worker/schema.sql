@@ -31,3 +31,12 @@ CREATE TABLE IF NOT EXISTS freshness (
   checked_at TEXT NOT NULL,
   status     TEXT NOT NULL  -- ok | changed | unreachable
 );
+-- "Was this answer right?" flags: counts per day / verdict / mode / cited section title. Never question or answer text.
+CREATE TABLE IF NOT EXISTS feedback (
+  day     TEXT NOT NULL,
+  verdict TEXT NOT NULL,   -- up | down
+  mode    TEXT NOT NULL,
+  section TEXT NOT NULL,   -- cited section title ("" when nothing was cited)
+  n       INTEGER NOT NULL,
+  PRIMARY KEY (day, verdict, mode, section)
+);

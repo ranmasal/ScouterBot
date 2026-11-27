@@ -35,7 +35,8 @@
     "https://scoutbook.scouting.org/*",
     "https://www.scouting.org/*",
     "https://my.scouting.org/*",
-    "https://reportspd.scouting.org/*"
+    "https://reportspd.scouting.org/*",
+    "https://scouterbot.scouterbot.workers.dev/*"
   ],
   "optional_host_permissions": [
     "https://*/*"

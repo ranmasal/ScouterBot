@@ -95,3 +95,6 @@ export async function chat({ baseUrl, installId, message, history = [], mode = '
 }
 
 export const health = (baseUrl, opts = {}) => request(baseUrl, '/api/health', { timeoutMs: 15000, ...opts });
+/** Right/wrong flag. Sends only the verdict, mode and cited section titles (never the question or answer). */
+export const feedback = (baseUrl, { installId, verdict, mode, sections }, opts = {}) =>
+  request(baseUrl, '/api/feedback', { method: 'POST', body: { installId, verdict, mode, sections }, timeoutMs: 15000, ...opts });

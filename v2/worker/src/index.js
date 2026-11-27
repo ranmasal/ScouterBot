@@ -2,6 +2,8 @@
 import { getConfig } from "./config.js";
 import { createD1Store } from "./store.js";
 import { handleChat } from "./chat.js";
+import { handleFeedback, feedbackSummary } from "./feedback.js";
+import { utcDay } from "./ratelimit.js";
 import { ingest, deleteSource } from "./ingest.js";
 import { jsonResponse, errorBody, corsHeaders, isAdmin, readJson, isAllowedOrigin, isJsonContentType } from "./http.js";
 
@@ -76,6 +78,15 @@ async function route(request, env, deps, url) {
       const extra = r.status === 429 ? { "retry-after": String(r.body.error.retryAfterSeconds) } : {};
       return reply(r.status, r.body, extra);
     }
+    if (pathname === "/api/feedback" && method === "POST") {
+      if (!isAllowedOrigin(request.headers.get("origin"), deps.cfg.allowedExtensionIds) || !isJsonContentType(request.headers.get("content-type"))) {
+        return reply(403, errorBody("unauthorized", "Requests must come from the ScouterBot extension."));
+      }
+      const j = await readJson(request, 4000);
+      if (j.error) return reply(400, errorBody("bad_request", j.error));
+      const r = await handleFeedback(deps, j.value);
+      return reply(r.status, r.body);
+    }
     return reply(404, errorBody("bad_request", "Not found"));
   }
 
@@ -93,7 +104,11 @@ async function route(request, env, deps, url) {
         const s = await deps.store.stats();
         let changedPages = [];
         try { changedPages = ((await deps.db.prepare("SELECT url, checked_at FROM freshness WHERE status='changed' ORDER BY checked_at DESC LIMIT 50").all()).results || []); } catch { /* table missing */ }
-        return { ok: true, chunks: s.chunks, sources: s.sources, updatedAt: s.updatedAt, indexUpdatedAt: s.indexUpdatedAt, chatModel: deps.cfg.chatModel, embedModel: deps.cfg.embedModel, changedPages };
+        const day = utcDay(deps.now());
+        let usageToday = null, feedback = null;
+        try { usageToday = { day, chats: (await deps.store.getUsage(day, ["g"])).g || 0, globalDailyCap: deps.cfg.globalDailyCap, estNeuronsPerChat: 45, freeNeuronsPerDay: 10000 }; } catch { /* ignore */ }
+        try { feedback = await feedbackSummary(deps.db, deps.now()); } catch { /* table missing */ }
+        return { ok: true, chunks: s.chunks, sources: s.sources, updatedAt: s.updatedAt, indexUpdatedAt: s.indexUpdatedAt, chatModel: deps.cfg.chatModel, embedModel: deps.cfg.embedModel, changedPages, usageToday, feedback };
       });
       return jsonResponse(200, body);
     }
