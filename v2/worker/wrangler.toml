@@ -54,4 +54,4 @@ DEBUG_DIAG = ""
 TEMPERATURE = "0.2"
 # Optional: comma-separated extension id(s) allowed to call /api/*. Empty = any well-formed chrome-extension origin.
 # Set it after loading the extension (chrome://extensions shows the id).
-ALLOWED_EXTENSION_IDS = "hbalmhdbgkbeinioglifnjhmgibdfbbh"
+ALLOWED_EXTENSION_IDS = "ghicmmeoggijcobelkfdelehkdjgmogj"
