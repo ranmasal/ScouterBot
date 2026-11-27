@@ -1,7 +1,8 @@
 // Recognises "who / how many Scouts still need X" questions and answers them from the troop model, locally.
 // Deliberately conservative: only questions about PEOPLE in the troop are routed here; "what are the requirements
 // for Tenderfoot?" stays a policy question for the server.
-import { SB_RANKS, mbKey, normReq, rankLabel, rankRequirementStatus, rankStatus, meritBadgeStatus, meritBadgeRequirementStatus } from './model.js';
+import { SB_RANKS, mbKey, normReq, rankLabel, rankRequirementStatus, rankStatus, meritBadgeStatus, meritBadgeRequirementStatus,
+  needsAwarding, reviewReadiness, scoutRemaining, findScout } from './model.js';
 
 const PEOPLE = /\b(who|whom|which\s+(?:of\s+(?:my|our|the)\s+)?(?:scouts?|youth|kids|boys|girls|members)|how\s+many\s+(?:of\s+(?:my|our|the)\s+)?(?:scouts?|youth|kids|boys|girls|members|of\s+(?:them|us))|list\s+(?:the\s+|all\s+|my\s+|our\s+)?(?:scouts?|youth|kids|members)|(?:scouts?|youth|kids)\s+(?:who|that)\s+(?:still\s+)?(?:need|have|has|are\s+missing|haven'?t|hasn'?t))\b/i;
 // "Who can sign off…", "who may approve…", "who needs to be present…" are policy questions about roles, not about Scouts.
@@ -21,6 +22,14 @@ const RANK_PATTERNS = [
   [0, /\bscout\s+(?:rank\b|req(?:uirement)?\b|\d{1,2}[a-z]?\b)/i],
 ];
 const MB = /\b([a-z][a-z'&.\- ]{1,40}?)\s+(?:merit\s+badge|mb)\b/i;
+// "What needs to be awarded?", "approved but not awarded", "what do we need to buy for the court of honor?"
+const AWARDING = /\b(?:needs?\s+(?:to\s+be\s+)?award(?:ed|ing)?|awaiting\s+award|(?:not|n't)\s+(?:yet\s+|been\s+)*awarded|approved\s+but\s+not\s+awarded|to\s+be\s+awarded|(?:buy|purchase|order|pick\s+up)\b[^?]*\b(?:court\s+of\s+honor|coh|awards?|badges?|patches|cards?)|court\s+of\s+honor\s+(?:list|awards|shopping))\b/i;
+// "Who is ready for a board of review?", "Who is close to their next rank?"
+const READY = /\b(?:ready\s+for\s+(?:a\s+|an\s+|their\s+|the\s+)?(?:board\s+of\s+review|bor|scoutmaster\s+conference|smc|next\s+rank|rank\s+advancement)|close\s+to\s+(?:their\s+|the\s+)?(?:next\s+)?rank|almost\s+(?:done|finished)\s+with\s+(?:their\s+)?(?:next\s+)?rank)\b/i;
+// "What does Alex still need for First Class?", "What is Jordan Lee missing?"
+const SCOUT_VIEW = /\bwhat\s+(?:does|do|is|has)\s+([A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*)?)\s+(?:still\s+)?(?:need|needs|have\s+left|got\s+left|missing|left)\b/i;
+// …but "what does a Scout need" / "what does my troop need" / "what does the counselor need" are not names.
+const NOT_A_NAME = /^(?:a|an|the|my|our|your|his|her|their|each|every|any|this|that|it|he|she|they|we|you|i|scouts?|youth|leaders?|counselors?|troops?|patrols?|packs?|parents?|adults?|tenderfoot|eagle|star|life)\b/i;
 
 /**
  * @returns {null | {kind:'rankReq'|'rank'|'mb'|'mbReq', want:'need'|'has', rankIdx?, req?, mbName?}}
@@ -29,6 +38,14 @@ const MB = /\b([a-z][a-z'&.\- ]{1,40}?)\s+(?:merit\s+badge|mb)\b/i;
 export function parseAdvancementQuestion(text, { force = false } = {}) {
   const q = String(text || '').replace(/\s+/g, ' ').trim();
   if (!q) return null;
+  // These three are about the troop by their wording, so they skip the "who / how many Scouts" check.
+  if (AWARDING.test(q)) return { kind: 'awarding' };
+  if (READY.test(q)) return { kind: 'ready' };
+  const sv = SCOUT_VIEW.exec(q);
+  if (sv && !NOT_A_NAME.test(sv[1].trim())) {
+    const rank = RANK_PATTERNS.find(([, re]) => re.test(q));
+    return { kind: 'scout', nameText: sv[1].trim(), rankIdx: rank ? rank[0] : null };
+  }
   if (!force && (!PEOPLE.test(q) || POLICY_WHO.test(q))) return null;
   const want = NEED.test(q) ? 'need' : HAS.test(q) ? 'has' : 'need';
   const m = REQ_NUM.exec(q);
@@ -125,6 +142,42 @@ export function answerAdvancement(intent, model, meta = {}) {
         if (rec.length) parts.push(listBlock('Recorded requirement:', rec));
       }
       if (r.unapproved.length) parts.push(listBlock('Marked complete, not yet approved:', r.unapproved, unapprovedNote));
+    }
+  } else if (intent.kind === 'awarding') {
+    const groups = needsAwarding(model);
+    if (!groups.length) parts.push('**Nothing is waiting to be awarded.** Every approved rank, merit badge and award is marked awarded. ✅');
+    else {
+      const n = groups.reduce((a, g) => a + g.scouts.length, 0);
+      parts.push(`**${plural(n, 'item is', 'items are')} approved but not yet awarded** (your Court of Honor list):`);
+      for (const label of ['Ranks', 'Merit badges', 'Awards']) {
+        const gs = groups.filter((g) => g.label === label);
+        if (!gs.length) continue;
+        parts.push(`**${label}**\n${gs.map((g) => `- ${esc(g.adv.replace(/\s+MB$/, ''))} × ${g.scouts.length}: ${g.scouts.map((s) => esc(s.name)).join(', ')}`).join('\n')}`);
+      }
+    }
+  } else if (intent.kind === 'ready') {
+    const { ready, close } = reviewReadiness(model);
+    const ver = (e) => (e.otherVersion ? `; recorded under ${e.otherVersion} requirements` : '');
+    parts.push(ready.length ? `**${plural(ready.length, 'Scout has', 'Scouts have')} only the Scoutmaster conference and/or board of review left** for their next rank:` : '**No Scout has only the Scoutmaster conference / board of review left.**');
+    if (ready.length) parts.push(ready.map((e) => `- ${esc(e.s.name)}: ${e.rank.label} (needs ${e.finals.map((q) => q.short).join(' and ')}${ver(e)})`).join('\n'));
+    if (close.length) parts.push(`**Close (1–2 other requirements left):**\n${close.map((e) => `- ${esc(e.s.name)}: ${e.rank.label}, needs ${e.other.map((q) => `${q.n} ${esc(q.short)}`).join('; ')}${ver(e)}`).join('\n')}`);
+  } else if (intent.kind === 'scout') {
+    const f = findScout(model, intent.nameText);
+    if (!f) return { notFound: `I couldn't find a Scout called "${esc(intent.nameText)}" in this unit's advancement records.` };
+    if (f.ambiguous) return { notFound: `More than one Scout matches "${esc(intent.nameText)}": ${f.ambiguous.map((s) => esc(s.name)).join(', ')}. Ask again with the full name.` };
+    const s = f.scout;
+    const idx = intent.rankIdx ?? Math.min(s.rankIndex + 1, SB_RANKS.length - 1);
+    const r = scoutRemaining(model, s, idx);
+    const head = `${esc(s.name)} (current rank: ${rankLabel(s)})`;
+    if (r.held) parts.push(`**${head} has already earned ${r.rank.label}.** ✅`);
+    else if (!r.version) return { notFound: `I don't have the requirement list for ${r.rank.label}.` };
+    else {
+      parts.push(r.missing.length
+        ? `**${head} has ${plural(r.missing.length, 'requirement')} left for ${r.rank.label}** (${r.version} requirements):`
+        : `**${head} has every ${r.rank.label} requirement recorded.**`);
+      if (r.missing.length) parts.push(r.missing.map((q) => `- ${q.n}: ${esc(q.short)}`).join('\n'));
+      if (r.unapproved.length) parts.push(`**Marked complete, not yet leader-approved:**\n${r.unapproved.map((q) => `- ${q.n}: ${esc(q.short)}`).join('\n')}`);
+      if (r.otherVersion) parts.push(`Note: this Scout's ${r.rank.label} work is recorded under the ${r.otherVersion} requirements, and requirement numbers can differ between versions. Check Scoutbook Plus for that version.`);
     }
   } else return { notFound: 'I could not tell what advancement item you meant.' };
 

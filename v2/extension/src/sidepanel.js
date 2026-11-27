@@ -17,7 +17,7 @@ const HINTS = {
   policy: 'Answers only from the official guides, with citations.',
   program_ideas: 'Creative ideas, clearly labelled as suggestions (not official).',
   page: 'Reads the Scoutbook page you have open, hides names, and shows you what is sent first.',
-  troop: 'Counts your troop’s advancement from Scoutbook Plus on this computer, e.g. "Who still needs Tenderfoot 5a?". Names never leave your browser.',
+  troop: 'Answers from your troop’s Scoutbook Plus advancement, counted on this computer. Try: "Who still needs Tenderfoot 5a?", "What does Alex still need?", "Who is ready for a board of review?", "What needs to be awarded?". Names never leave your browser.',
 };
 
 function show(view) {

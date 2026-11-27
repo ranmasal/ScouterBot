@@ -7,8 +7,8 @@ import { isAllowedExportUrl, looksLikeAdvancementExport } from '../src/advanceme
 
 // Same header as the real Scoutbook Plus "Advancements Export" (note the leading spaces). All people are made up.
 const HEAD = 'BSA Member ID, First Name, Middle Name, Last Name, Advancement Type, Advancement, Version, Date Completed, Approved, Awarded, Marked Completed By, Marked Completed Date, Counselor Approved By, Counselor Approved Date, Leader Approved By, Leader Approved Date, Awarded By, Awarded Date ';
-const row = (id, first, last, type, adv, { version = '2022', approved = 'True', date = '01/02/2026' } = {}) =>
-  [id, first, '', last, type, adv, version, date, approved, 'False', '', '', '', '', '', '', '', ''].map((v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(',');
+const row = (id, first, last, type, adv, { version = '2022', approved = 'True', date = '01/02/2026', awarded = 'False' } = {}) =>
+  [id, first, '', last, type, adv, version, date, approved, awarded, '', '', '', '', '', '', '', ''].map((v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(',');
 const CSV = [
   HEAD,
   row('1001', 'Alex', 'Avery', 'Tenderfoot Rank Requirements', '5a'),            // has 5a
@@ -105,4 +105,49 @@ test('export address allow-list and CSV sniffing', () => {
   }
   assert.ok(looksLikeAdvancementExport(CSV));
   assert.ok(!looksLikeAdvancementExport('<!DOCTYPE html><html>Login</html>'));
+});
+
+// ---- Court of Honor list, one Scout's view, review readiness ----
+import { RANK_REQS } from '../src/advancement/rank-reqs.js';
+const TF = RANK_REQS['Tenderfoot Rank Requirements'].reqs;
+const ready = TF.filter((q) => !/scoutmaster conference|board of review/i.test(q.short)).map((q) => row('2001', 'Riley', 'Ready', 'Tenderfoot Rank Requirements', q.n));
+const close = TF.filter((q) => !/scoutmaster conference|board of review/i.test(q.short)).slice(1).map((q) => row('2002', 'Corey', 'Close', 'Tenderfoot Rank Requirements', q.n));
+const CSV2 = [HEAD,
+  row('2001', 'Riley', 'Ready', 'Rank', 'Scout Rank', { awarded: 'True' }), ...ready,
+  row('2002', 'Corey', 'Close', 'Rank', 'Scout Rank'), ...close,
+  row('2003', 'Avery', 'Badge', 'Merit Badges', 'Camping MB'),
+  row('2003', 'Avery', 'Badge', 'Merit Badges', 'Cooking MB', { awarded: 'True' }),
+  row('2004', 'Jordan', 'Lee', 'Merit Badges', 'Camping MB', { approved: 'False' }),
+  ''].join('\r\n');
+
+test('needs awarding: approved and not awarded, grouped by item; unapproved and awarded items excluded', () => {
+  const a = answerAdvancement({ kind: 'awarding' }, buildModel(CSV2));
+  assert.match(a, /\*\*2 items are approved but not yet awarded\*\*/);
+  assert.match(a, /\*\*Ranks\*\*\n- Scout Rank × 1: Corey Close/);
+  assert.match(a, /\*\*Merit badges\*\*\n- Camping × 1: Avery Badge/);
+  assert.ok(!/Cooking|Jordan Lee/.test(a));
+});
+
+test('review readiness: only SMC/BOR left is "ready"; one other requirement left is "close"', () => {
+  const a = answerAdvancement({ kind: 'ready' }, buildModel(CSV2));
+  assert.match(a, /- Riley Ready: Tenderfoot \(needs Scoutmaster conference and Board of review\)/);
+  assert.match(a, /Close \(1–2 other requirements left\):\*\*\n- Corey Close: Tenderfoot, needs 1a /);
+});
+
+test("one Scout's view: remaining requirements for the next rank (or a named rank); unknown and ambiguous names", () => {
+  const m = buildModel(CSV2);
+  const a = answerAdvancement(parseAdvancementQuestion('What does Corey Close still need?'), m);
+  assert.match(a, /\*\*Corey Close \(current rank: Scout\) has 3 requirements left for Tenderfoot\*\* \(2022 requirements\)/);
+  assert.match(a, /- 1a: /);
+  assert.match(answerAdvancement(parseAdvancementQuestion('What does Riley need for Second Class?'), m), /left for Second Class/);
+  assert.ok(answerAdvancement(parseAdvancementQuestion('What does Pat Nobody still need?'), m).notFound);
+});
+
+test('routing for the new kinds, and lookalike policy questions are left alone', () => {
+  assert.deepEqual(parseAdvancementQuestion('What needs to be awarded at the next court of honor?'), { kind: 'awarding' });
+  assert.deepEqual(parseAdvancementQuestion('What do we need to buy for the court of honor?'), { kind: 'awarding' });
+  assert.deepEqual(parseAdvancementQuestion('Who is ready for a board of review?'), { kind: 'ready' });
+  assert.deepEqual(parseAdvancementQuestion('What does Corey Close still need for First Class?'), { kind: 'scout', nameText: 'Corey Close', rankIdx: 3 });
+  for (const q of ['What does a Scout need for Tenderfoot?', 'What is a court of honor?', 'What does the Scoutmaster need to sign?',
+    'What does my troop need for a campout?', 'How is a board of review conducted?']) assert.equal(parseAdvancementQuestion(q), null, q);
 });

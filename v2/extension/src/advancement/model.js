@@ -36,6 +36,7 @@ export function buildModel(csvText) {
   const col = Object.fromEntries(REQUIRED_COLUMNS.map((c) => [c, header.indexOf(c)]));
   const missing = REQUIRED_COLUMNS.filter((c) => col[c] < 0);
   if (missing.length) throw new ExportFormatError(`missing columns: ${missing.join(', ')}`);
+  const awardedCol = header.indexOf('Awarded'); // optional: only needed for "needs awarding"
 
   const byId = new Map();
   const meritBadges = new Map(); // key -> display name ("First Aid")
@@ -57,6 +58,7 @@ export function buildModel(csvText) {
       version: r[col['Version']].trim(),
       date: r[col['Date Completed']].trim(),
       approved: /^true$/i.test(r[col['Approved']].trim()),
+      awarded: awardedCol >= 0 && /^true$/i.test(String(r[awardedCol] ?? '').trim()),
     };
     item.req = normReq(item.adv);
     s.items.push(item);
@@ -128,4 +130,79 @@ export function meritBadgeRequirementStatus(model, key, req) {
   }
   const known = model.scouts.some((s) => s.items.some((i) => i.type === reqType && i.req === want));
   return { done, unapproved, need, known };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Court of Honor list, one Scout's remaining requirements, and who is ready for review.
+import { RANK_REQS } from './rank-reqs.js';
+
+export const FINAL_STEP = /scoutmaster conference|board of review/i;
+const AWARDABLE = { Rank: 'Ranks', 'Merit Badges': 'Merit badges', Awards: 'Awards' };
+
+/** Approved but not yet awarded ranks, merit badges and awards, grouped by item. */
+export function needsAwarding(model) {
+  const groups = new Map(); // "type|adv" -> {type, adv, scouts}
+  for (const s of model.scouts) {
+    for (const i of s.items) {
+      if (!AWARDABLE[i.type] || !i.approved || i.awarded) continue;
+      const k = `${i.type}|${i.adv}`;
+      if (!groups.has(k)) groups.set(k, { type: i.type, label: AWARDABLE[i.type], adv: i.adv, scouts: [] });
+      groups.get(k).scouts.push(s);
+    }
+  }
+  const order = Object.keys(AWARDABLE);
+  return [...groups.values()].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.adv.localeCompare(b.adv));
+}
+
+/**
+ * Requirements a Scout has not recorded for a rank (newest requirement version).
+ * @returns {{rank, version, missing:{n,short}[], unapproved:{n,short}[], held:boolean, otherVersion:string|null}}
+ */
+export function scoutRemaining(model, scout, rankIdx) {
+  const R = SB_RANKS[rankIdx];
+  const def = RANK_REQS[R.reqType];
+  const held = scout.rankIndex >= rankIdx;
+  if (!def) return { rank: R, version: null, missing: [], unapproved: [], held, otherVersion: null };
+  const rows = scout.items.filter((i) => i.type === R.reqType);
+  const done = new Map(rows.map((i) => [i.req, i]));
+  const missing = [], unapproved = [];
+  for (const q of def.reqs) {
+    const it = done.get(q.n);
+    if (!it) missing.push(q);
+    else if (!it.approved) unapproved.push(q);
+  }
+  const versions = [...new Set(rows.map((i) => i.version).filter(Boolean))];
+  const otherVersion = versions.length && !versions.includes(def.version) ? versions.join(', ') : null;
+  return { rank: R, version: def.version, missing: held ? [] : missing, unapproved: held ? [] : unapproved, held, otherVersion };
+}
+
+/** Next rank for each Scout; "ready" = only the Scoutmaster conference / board of review left; "close" = 1-2 others left. */
+export function reviewReadiness(model, { closeWithin = 2 } = {}) {
+  const ready = [], close = [];
+  for (const s of model.scouts) {
+    const next = s.rankIndex + 1;
+    if (next >= SB_RANKS.length) continue;
+    const r = scoutRemaining(model, s, next);
+    if (!r.version) continue;
+    const other = r.missing.filter((q) => !FINAL_STEP.test(q.short));
+    const finals = r.missing.filter((q) => FINAL_STEP.test(q.short));
+    if (!other.length && finals.length) ready.push({ s, rank: r.rank, finals, otherVersion: r.otherVersion });
+    else if (other.length && other.length <= closeWithin) close.push({ s, rank: r.rank, other, otherVersion: r.otherVersion });
+  }
+  return { ready, close };
+}
+
+/** Find a Scout named in free text: full name, then a unique first or last name. Returns {scout} | {ambiguous} | null. */
+export function findScout(model, text) {
+  const t = ` ${String(text).toLowerCase().replace(/[^a-z0-9' -]+/g, ' ').replace(/\s+/g, ' ')} `;
+  const has = (w) => w && t.includes(` ${w.toLowerCase()} `);
+  const full = model.scouts.filter((s) => s.first && s.last && has(`${s.first} ${s.last}`));
+  if (full.length === 1) return { scout: full[0] };
+  if (full.length > 1) return { ambiguous: full };
+  for (const key of ['first', 'last']) {
+    const m = model.scouts.filter((s) => has(s[key]));
+    if (m.length === 1) return { scout: m[0] };
+    if (m.length > 1) return { ambiguous: m };
+  }
+  return null;
 }
