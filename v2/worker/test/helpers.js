@@ -97,13 +97,14 @@ export function mkChunk(over = {}) {
   };
 }
 
-export function setup({ chatImpl, env = {}, now = () => new Date("2026-11-25T12:00:00Z") } = {}) {
+export function setup({ chatImpl, env = {}, now = () => new Date("2026-11-25T12:00:00Z"), fetchLive = null } = {}) {
   const fullEnv = { ADMIN_TOKEN: "secret-token", IP_SALT: "salt", MIN_SCORE: "0.2", EMBED_QUERY_PREFIX: "", ...env };
   const cfg = getConfig(fullEnv);
   const db = makeD1();
   const ai = makeAI(cfg, chatImpl || (() => ({ response: "Answer per policy [1]." })));
   const vectors = makeVectorize();
-  const deps = { store: createD1Store(db), ai, vectors, cfg, now, ipSalt: "salt" };
+  const pending = [];
+  const deps = { store: createD1Store(db), ai, vectors, cfg, now, ipSalt: "salt", db, fetchLive, waitUntil: (p) => pending.push(p) };
   deps.invalidate = async () => { if (deps.cache) { await deps.cache.delete(new Request("https://scouterbot.internal/cache/health")); await deps.cache.delete(new Request("https://scouterbot.internal/cache/admin-stats")); } };
   fullEnv.DB = db; fullEnv.AI = ai; fullEnv.VECTORIZE = vectors;
   const call = (path, { method = "GET", body, headers = {}, ip = "1.2.3.4", rawBody } = {}) => {
@@ -115,7 +116,8 @@ export function setup({ chatImpl, env = {}, now = () => new Date("2026-11-25T12:
     }), fullEnv, deps);
   };
   const admin = (path, opts = {}) => call(path, { ...opts, headers: { authorization: "Bearer secret-token", ...(opts.headers || {}) } });
-  return { cfg, db, ai, vectors, deps, call, admin, env: fullEnv };
+  const settle = async () => { while (pending.length) await pending.shift(); };
+  return { cfg, db, ai, vectors, deps, call, admin, env: fullEnv, settle, pending };
 }
 
 export async function ingestChunks(t, chunks, extra = {}) {

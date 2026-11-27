@@ -8,10 +8,11 @@ import { jsonResponse, errorBody, corsHeaders, isAdmin, readJson, isAllowedOrigi
 const STATS_TTL = 60; // seconds: health/admin-stats JSON is cached this long (Cache API)
 const cacheKey = (name) => new Request(`https://scouterbot.internal/cache/${name}`);
 
-export function makeDeps(env) {
+export function makeDeps(env, ctx) {
   const cache = globalThis.caches && globalThis.caches.default ? globalThis.caches.default : null;
   // No fallback salt: if IP_SALT is unset the chat route fails closed (503 not_ready).
-  const deps = { store: createD1Store(env.DB), ai: env.AI, vectors: env.VECTORIZE, cfg: getConfig(env), now: () => new Date(), ipSalt: env.IP_SALT || "", cache };
+  const deps = { store: createD1Store(env.DB), ai: env.AI, vectors: env.VECTORIZE, cfg: getConfig(env), now: () => new Date(), ipSalt: env.IP_SALT || "", cache,
+    db: env.DB, fetchLive: (u, init) => fetch(u, init), waitUntil: ctx && ctx.waitUntil ? (p) => ctx.waitUntil(p) : null };
   deps.invalidate = () => invalidateStats(deps);
   return deps;
 }
@@ -90,7 +91,9 @@ async function route(request, env, deps, url) {
     if (pathname === "/admin/stats" && method === "GET") {
       const body = await cachedJson(deps, "admin-stats", async () => {
         const s = await deps.store.stats();
-        return { ok: true, chunks: s.chunks, sources: s.sources, updatedAt: s.updatedAt, indexUpdatedAt: s.indexUpdatedAt, chatModel: deps.cfg.chatModel, embedModel: deps.cfg.embedModel };
+        let changedPages = [];
+        try { changedPages = ((await deps.db.prepare("SELECT url, checked_at FROM freshness WHERE status='changed' ORDER BY checked_at DESC LIMIT 50").all()).results || []); } catch { /* table missing */ }
+        return { ok: true, chunks: s.chunks, sources: s.sources, updatedAt: s.updatedAt, indexUpdatedAt: s.indexUpdatedAt, chatModel: deps.cfg.chatModel, embedModel: deps.cfg.embedModel, changedPages };
       });
       return jsonResponse(200, body);
     }
@@ -121,4 +124,4 @@ export async function handleRequest(request, env, deps = makeDeps(env)) {
   return res;
 }
 
-export default { fetch: (request, env) => handleRequest(request, env) };
+export default { fetch: (request, env, ctx) => handleRequest(request, env, makeDeps(env, ctx)) };

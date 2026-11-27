@@ -7,6 +7,7 @@ import { finalizeAnswer, NO_MATCH_REPLY } from "./answer.js";
 import { checkAndConsume, validInstallId } from "./ratelimit.js";
 import { embed, chat } from "./ai.js";
 import { hashIp } from "./http.js";
+import { freshnessFor, warningText } from "./freshness.js";
 
 const MODES = ["auto", "policy", "program_ideas", "page"];
 
@@ -118,7 +119,13 @@ export async function handleChat(deps, rawBody, ip) {
   try { ({ text: raw, diag } = await chat(ai, cfg, buildMessages({ mode, message, history, chunks, page: mode === "page" ? page : null }))); }
   catch (e) { return err(502, "upstream", "The AI service did not answer (it may be at its free daily limit). Please try again later.", { diag: e && e.diag }); }
 
-  let { reply, sources } = finalizeAnswer({ raw, mode, chunks });
+  let { reply, sources, ungrounded } = finalizeAnswer({ raw, mode, chunks });
   if (PROMPT_LEAK_RE.test(reply)) { reply = INSTRUCTIONS_REPLY; sources = []; }
+  // Hybrid freshness: warn if a cited page changed since the crawl; re-check cited pages in the background (never blocks).
+  if (!ungrounded) try {
+    const citedIds = new Set(sources.map((x) => x.id));
+    const changed = await freshnessFor(deps, chunks.filter((ch) => citedIds.has(ch.id)));
+    if (changed.length) reply += warningText(changed);
+  } catch { /* freshness is best-effort */ }
   return { status: 200, body: { reply, sources, mode, remainingToday: rl.remaining, diag: { ...diag, chunks: chunks.length } } };
 }

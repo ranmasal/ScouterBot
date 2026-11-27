@@ -25,3 +25,9 @@ CREATE TABLE IF NOT EXISTS usage (
   n   INTEGER NOT NULL,
   PRIMARY KEY (day, k)
 );
+-- Hybrid freshness: last background re-read of each cited scouting.org page (URLs and dates only, never user text).
+CREATE TABLE IF NOT EXISTS freshness (
+  url        TEXT PRIMARY KEY,
+  checked_at TEXT NOT NULL,
+  status     TEXT NOT NULL  -- ok | changed | unreachable
+);
