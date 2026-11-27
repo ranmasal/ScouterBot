@@ -6,6 +6,7 @@ import { ChunkBuilder } from './chunk.mjs';
 import { parseHtmlGuide, normKey } from './html.mjs';
 import { extractPdfRows, pdfToSections } from './pdf.mjs';
 import * as cheerio from 'cheerio';
+import { buildRankApi, buildMeritBadgePages } from './requirements.mjs';
 
 /** Defensive check for every URL-ish field in sources.json: https only, no '..'/backslash/encoded-slash segments, no local paths. */
 export function checkSourceUrl(raw, where) {
@@ -28,10 +29,16 @@ export async function loadSources(file) {
   const j = JSON.parse(await readFile(file, 'utf8'));
   if (!Array.isArray(j.sources)) throw new Error(`${file}: "sources" must be an array`);
   for (const s of j.sources) {
-    if (!s.id || !s.docTitle || !['html', 'pdf'].includes(s.type)) throw new Error(`${file}: every source needs id, docTitle and type html|pdf (problem near "${s.id ?? '?'}")`);
+    if (!s.id || !s.docTitle || !['html', 'pdf', 'rankapi', 'mbpages'].includes(s.type)) throw new Error(`${file}: every source needs id, docTitle and type html|pdf|rankapi|mbpages (problem near "${s.id ?? '?'}")`);
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(String(s.id))) throw new Error(`${file}: source id "${s.id}" must match [A-Za-z0-9_-]{1,32}`);
-    if (!s.urls?.length && !s.probe) throw new Error(`${file}: source "${s.id}" needs "urls" or "probe"`);
     const where = `${file}: source "${s.id}"`;
+    if (s.type === 'rankapi' || s.type === 'mbpages') {
+      checkSourceUrl(s.api, `${where} api`);
+      if (s.type === 'rankapi') checkSourceUrl(s.citeUrl, `${where} citeUrl`);
+      else checkSourceUrl(String(s.pagePattern || '').replace('{slug}', 'x'), `${where} pagePattern`);
+      continue;
+    }
+    if (!s.urls?.length && !s.probe) throw new Error(`${file}: source "${s.id}" needs "urls" or "probe"`);
     for (const e of s.urls || []) checkSourceUrl(typeof e === 'string' ? e : e?.pattern ?? e?.url, `${where} urls`);
     if (s.toc) checkSourceUrl(s.toc, `${where} toc`);
     if (s.probe) checkSourceUrl(s.probe.pattern, `${where} probe.pattern`);
@@ -58,6 +65,7 @@ const lastSegment = (url) => decodeURIComponent(new URL(url).pathname.split('/')
 /** File name used by --from-dir for a URL. */
 export function localName(url, type) {
   const seg = lastSegment(url);
+  if (type === 'json') return `${seg}${new URL(url).search.replace(/[^A-Za-z0-9]+/g, '_')}`.replace(/_+$/, '') + '.json';
   return /\.[a-z0-9]{2,5}$/i.test(seg) ? seg : seg + (type === 'pdf' ? '.pdf' : '.html');
 }
 
@@ -128,7 +136,10 @@ export async function buildSource(src, { loader, fetchedAt, log = () => {} }) {
   const hints = src.parser || {};
   let pages = 0;
 
-  if (src.type === 'html') {
+  if (src.type === 'rankapi' || src.type === 'mbpages') {
+    const fn = src.type === 'rankapi' ? buildRankApi : buildMeritBadgePages;
+    pages = await fn(src, { loader, builder, log, warnings });
+  } else if (src.type === 'html') {
     let tocMap = null;
     if (src.toc) {
       const buf = await loader.get(src.toc, 'html');
