@@ -91,7 +91,7 @@ export function buildChatBody({ installId, message, history = [], mode = 'auto',
 export async function chat({ baseUrl, installId, message, history = [], mode = 'auto', page, body: prebuilt, fetchImpl, timeoutMs }) {
   const body = prebuilt || buildChatBody({ installId, message, history, mode, page });
   if (prebuilt && body.page && body.page.anonymized !== true) throw new ApiError('bad_request', 'Page context must be anonymized before sending.');
-  return request(baseUrl, '/api/chat', { method: 'POST', body, fetchImpl, timeoutMs: timeoutMs ?? 60000 });
+  return request(baseUrl, '/api/chat', { method: 'POST', body, fetchImpl, timeoutMs: timeoutMs ?? 110000 }); // server: up to 50 s per model attempt, plus one fallback attempt
 }
 
 export const health = (baseUrl, opts = {}) => request(baseUrl, '/api/health', { timeoutMs: 15000, ...opts });

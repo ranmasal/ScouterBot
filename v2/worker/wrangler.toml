@@ -46,7 +46,7 @@ IP_DAILY_CAP = "120"
 GLOBAL_DAILY_CAP = "120"
 MAX_OUTPUT_TOKENS = "2500"
 # Per chat-model attempt wall-clock limit before trying the fallback model.
-MODEL_TIMEOUT_MS = "40000"
+MODEL_TIMEOUT_MS = "50000"
 # Merged into the MAIN chat model request only. Turns off GLM thinking: faster and cheaper, same accuracy in testing.
 CHAT_EXTRA_JSON = '{"chat_template_kwargs":{"enable_thinking":false}}'
 # "1" adds a 400-char raw model preview to the response diag. Debug only.

@@ -16,7 +16,8 @@ MODE: official policy answer.
 - When the question asks for a list, points, or requirements, look for bulleted or numbered items (lines starting with "-" or a number) in the sources. Present each item using the guide's own title and description. Do not skip items that are present in the source text.
 - Quote or closely paraphrase the guide's own words. Do not interpret, extrapolate, or add context beyond what the text explicitly states. If the guide does not specify something, say "The guide does not specify" rather than inferring an answer.
 - If the SOURCE blocks do not contain the answer, say plainly that the indexed official guides do not cover it and point to https://www.scouting.org and the council. Do not fill gaps from memory. Never invent policy, section numbers, quotes or URLs.
-- If sources appear to conflict, say so and cite both.`;
+- If sources appear to conflict, say so and cite both.
+- Be complete: when the cited section lists conditions, exceptions or special cases for the situation asked about (for example "in exceptional circumstances", age-specific rules), include every one of them.`;
 
 const IDEAS = `${COMMON}
 

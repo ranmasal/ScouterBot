@@ -144,3 +144,13 @@ test("rate limit logic with in-memory store", async () => {
   assert.equal((await a("i3", "p")).scope, "network");
   assert.equal(secondsToReset(new Date("2026-11-25T00:00:00Z")), 86400);
 });
+
+test("classifyMode: out-of-scope 'game' questions and permission questions are policy; real idea requests are ideas", () => {
+  const c = (message) => classifyMode({ message, hasPage: false, requested: "auto" });
+  assert.equal(c("Who won the Chiefs game last night?"), "policy");
+  assert.equal(c("Can we play a game of capture the flag at night?"), "policy");
+  assert.equal(c("Is paintball allowed?"), "policy");
+  assert.equal(c("Give me game ideas for a patrol meeting"), "program_ideas");
+  assert.equal(c("What games teach knots?"), "program_ideas");
+  assert.equal(c("How can we teach knot tying in a fun way?"), "program_ideas");
+});

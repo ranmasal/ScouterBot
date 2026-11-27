@@ -32,7 +32,8 @@ export function prefixFilter(prefix) {
 }
 
 const PAGE_REF = /\b(this page|this screen|this list|this report|the page|on screen|on my screen|on this|(?:my|our|the) (?:scouts?|roster|den|troop|patrol|crew|ship|pack)\b|which scouts|how many scouts|who (?:is|are|has|hasn)|currently showing|shown here|displayed)\b/i;
-const IDEAS = /\b(ideas?|games?|activit(?:y|ies)|icebreakers?|skits?|songs?|lesson plans?|meeting plans?|program plans?|fun way|creative|brainstorm|how (?:can|do|should) (?:i|we) (?:teach|run|plan|make)|teach(?:ing)? (?:the|a|this)|suggest(?:ions)?)\b/i;
+// "games?" alone is too broad ("who won the Chiefs game?" is out of scope, not a request for ideas).
+const IDEAS = /\b(ideas?|games?\s+(?:for|to|we|that|i|our)|(?:a|an|some|fun|good|new|easy|quick|outdoor|indoor|patrol|troop|den)\s+games?|play\s+(?:a\s+)?games?|activit(?:y|ies)|icebreakers?|skits?|songs?|lesson plans?|meeting plans?|program plans?|fun way|creative|brainstorm|how (?:can|do|should) (?:i|we) (?:teach|run|plan|make)|teach(?:ing)? (?:the|a|this)|suggest(?:ions)?)\b/i;
 const POLICY_STRONG = /\b(policy|required|requirement|allowed|permitted|prohibited|must|rule|guide to safe scouting|guide to advancement|ratio|two-deep|youth protection|ypt|safe scouting|insurance|approval)\b/i;
 
 /** requested: "auto"|"policy"|"program_ideas"|"page". Returns the resolved mode without any AI call. */
@@ -40,7 +41,9 @@ export function classifyMode({ message, hasPage, requested }) {
   if (requested && requested !== "auto") return requested;
   const m = String(message ?? "");
   if (hasPage && PAGE_REF.test(m)) return "page";
-  if (IDEAS.test(m) && !/\b(is it (?:ok|allowed)|are we allowed|policy)\b/i.test(m)) return "program_ideas";
+  // Permission questions ("Can we play capture the flag at night?") are policy even when they mention a game.
+  const asksPermission = /\b(is it (?:ok|okay|allowed|safe|legal)|are we allowed|policy)\b/i.test(m) || /^\s*(?:can|may|could|are)\s+(?:we|i|our|they|scouts?|the troop|my troop|youth)\b/i.test(m);
+  if ((IDEAS.test(m) || /\b(?:what|which)\s+games?\b/i.test(m)) && !asksPermission) return "program_ideas";
   if (hasPage && !POLICY_STRONG.test(m) && !parseQuery(m).sectionIds.length) return "page";
   return "policy";
 }
