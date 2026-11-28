@@ -417,9 +417,10 @@ test("renderPage caps total chars at 15000, truncates tables before text, keeps 
   assert.ok(factsHeavy.length <= MAX_PAGE_CHARS);
 });
 
-test("global cap defaults to 120 and returns a friendly rate_limited", async () => {
+test("chat-count global cap is off by default (neuron budget instead) and still works when set", async () => {
   const { getConfig } = await import("../src/config.js");
-  assert.equal(getConfig({}).globalDailyCap, 120);
+  assert.equal(getConfig({}).globalDailyCap, 0);
+  assert.equal(getConfig({}).neuronBudget, 9000);
   const t = await seeded({ env: { GLOBAL_DAILY_CAP: "1" } });
   const ask = (id) => chat(t, { message: "Lightning thunder", mode: "policy", installId: id }, { ip: "3.3.3." + id.length });
   assert.equal((await ask("install-aaaa")).status, 200);

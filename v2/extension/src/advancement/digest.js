@@ -48,7 +48,7 @@ export function buildDigest(model, { unit = '', pulledAt = new Date(), today = n
   facts.push(`Merit badges completed (any status): ${mbs.total}. Most common: ${mbs.badges.slice(0, 15).map((b) => `${b.name} ${b.count}`).join(', ') || 'none'}.`);
   const rr = reviewReadiness(model);
   facts.push(`Only the Scoutmaster conference and/or board of review left for their next rank: ${rr.ready.map((x) => `${code(x.s)} (${x.rank.label})`).join(', ') || 'none'}.`);
-  facts.push(`1-2 other requirements left for their next rank: ${rr.close.map((x) => `${code(x.s)} (${x.rank.label}: ${x.other.length} left, requirement ${x.other.map((q) => q.n).join(' and ')})`).join(', ') || 'none'}.`);
+  facts.push(`1-2 other requirements left for their next rank: ${rr.close.map((x) => `${code(x.s)} (${x.rank.label}: ${x.other.length} left: ${x.other.map((q) => `${q.n} ${q.short}`).join(' and ')})`).join(', ') || 'none'}.`);
   const prog = inProgressItems(model);
   const progBy = (k) => prog.filter((p) => p.kind === k).length;
   // Where Scouts are stuck: for each next rank, the requirements most Scouts still have open (helps "how do we get them moving").
@@ -58,14 +58,14 @@ export function buildDigest(model, { unit = '', pulledAt = new Date(), today = n
     if (next >= SB_RANKS.length) continue;
     const r = scoutRemaining(model, s, next);
     if (!r.version) continue;
-    if (!gaps.has(r.rank.label)) gaps.set(r.rank.label, { scouts: 0, reqs: new Map() });
+    if (!gaps.has(r.rank.label)) gaps.set(r.rank.label, { scouts: 0, codes: [], reqs: new Map() });
     const g = gaps.get(r.rank.label);
-    g.scouts++;
+    g.scouts++; g.codes.push(code(s));
     for (const q of r.missing.filter((x) => !FINAL_STEP.test(x.short))) { const e = g.reqs.get(q.n) || { short: q.short, count: 0 }; e.count++; g.reqs.set(q.n, e); }
   }
   for (const [lbl, g] of gaps) {
     const top = [...g.reqs].sort((a, b) => b[1].count - a[1].count).slice(0, 6).map(([n, e]) => `${n} ${e.short} (${e.count})`);
-    if (top.length) facts.push(`Working toward ${lbl} (${g.scouts} Scout${g.scouts === 1 ? '' : 's'}), requirements most often still open (not counting conference and board of review): ${top.join('; ')}.`);
+    if (top.length) facts.push(`Working toward ${lbl} (${g.scouts} Scout${g.scouts === 1 ? '' : 's'}: ${g.codes.join(', ')}), requirements most often still open (not counting conference and board of review): ${top.join('; ')}.`);
   }
   facts.push(`Started but not finished: ${progBy('merit_badge')} merit badges, ${progBy('award')} awards, ${progBy('rank')} ranks (beyond the next rank shown per Scout).`);
 

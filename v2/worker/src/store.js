@@ -98,6 +98,11 @@ export function createD1Store(db) {
       for (const r of res) for (const row of r.results || []) o[row.k] = row.n;
       return o;
     },
+    /** Add an amount (e.g. neurons spent) to a daily counter. */
+    async addUsage(day, k, amount) {
+      if (!(amount > 0)) return;
+      await db.prepare("INSERT INTO usage (day, k, n) VALUES (?,?,?) ON CONFLICT(day,k) DO UPDATE SET n=n+excluded.n").bind(day, k, Math.ceil(amount)).run();
+    },
     async cleanupUsage(beforeDay) {
       await db.prepare("DELETE FROM usage WHERE day < ?").bind(beforeDay).run();
     },

@@ -8,6 +8,7 @@
 // `not_ready` rather than serving unmetered AI calls, because the point of the limiter is to protect the shared
 // free AI budget.
 
+export const NEURON_KEY = "gn"; // neurons spent today (whole service)
 export const utcDay = (d) => d.toISOString().slice(0, 10);
 
 export function secondsToReset(now) {
@@ -22,7 +23,9 @@ export async function checkAndConsume({ store, now, installId, ipHash, cfg }) {
   const caps = { [ki]: cfg.dailyCap, [kp]: cfg.ipDailyCap };
   if (cfg.globalDailyCap > 0) caps.g = cfg.globalDailyCap;
   const keys = Object.keys(caps);
-  const counts = await store.getUsage(day, keys);
+  const counts = await store.getUsage(day, cfg.neuronBudget > 0 ? [...keys, NEURON_KEY] : keys);
+  // D33: the real shared limit is Workers AI neurons (10,000/day free), metered from the model's own token counts.
+  if (cfg.neuronBudget > 0 && (counts[NEURON_KEY] || 0) >= cfg.neuronBudget) return { ok: false, scope: "global", retryAfterSeconds: secondsToReset(now) };
   for (const k of keys) {
     if ((counts[k] || 0) >= caps[k]) {
       return { ok: false, scope: k === "g" ? "global" : k === kp ? "network" : "install", retryAfterSeconds: secondsToReset(now) };

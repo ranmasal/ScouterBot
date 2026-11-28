@@ -6,6 +6,7 @@ import { embed } from "./ai.js";
 import { handleFeedback, feedbackSummary } from "./feedback.js";
 import { handleInterpret } from "./interpret.js";
 import { handleTroop } from "./troop.js";
+import { meteredAi } from "./budget.js";
 import { utcDay } from "./ratelimit.js";
 import { ingest, deleteSource } from "./ingest.js";
 import { jsonResponse, errorBody, corsHeaders, isAdmin, readJson, isAllowedOrigin, isJsonContentType } from "./http.js";
@@ -18,6 +19,7 @@ export function makeDeps(env, ctx) {
   // No fallback salt: if IP_SALT is unset the chat route fails closed (503 not_ready).
   const deps = { store: createD1Store(env.DB), ai: env.AI, vectors: env.VECTORIZE, cfg: getConfig(env), now: () => new Date(), ipSalt: env.IP_SALT || "", cache,
     db: env.DB, fetchLive: (u, init) => fetch(u, init), waitUntil: ctx && ctx.waitUntil ? (p) => ctx.waitUntil(p) : null };
+  if (env.AI) deps.ai = meteredAi(env.AI, deps.store, deps.now, deps.waitUntil);
   deps.invalidate = () => invalidateStats(deps);
   return deps;
 }
@@ -137,7 +139,7 @@ async function route(request, env, deps, url) {
         try { changedPages = ((await deps.db.prepare("SELECT url, checked_at FROM freshness WHERE status='changed' ORDER BY checked_at DESC LIMIT 50").all()).results || []); } catch { /* table missing */ }
         const day = utcDay(deps.now());
         let usageToday = null, feedback = null;
-        try { usageToday = { day, chats: (await deps.store.getUsage(day, ["g"])).g || 0, globalDailyCap: deps.cfg.globalDailyCap, estNeuronsPerChat: 45, freeNeuronsPerDay: 10000 }; } catch { /* ignore */ }
+        try { const u = await deps.store.getUsage(day, ["g", "gn"]); usageToday = { day, chats: u.g || 0, neurons: u.gn || 0, neuronBudget: deps.cfg.neuronBudget, globalDailyCap: deps.cfg.globalDailyCap, freeNeuronsPerDay: 10000 }; } catch { /* ignore */ }
         try { feedback = await feedbackSummary(deps.db, deps.now()); } catch { /* table missing */ }
         return { ok: true, chunks: s.chunks, sources: s.sources, updatedAt: s.updatedAt, indexUpdatedAt: s.indexUpdatedAt, chatModel: deps.cfg.chatModel, embedModel: deps.cfg.embedModel, changedPages, usageToday, feedback };
       });

@@ -3,7 +3,7 @@
 // by "Person 1", "Person 2"... Output is validated against a strict whitelist; anything else is rejected.
 // Logging policy as everywhere: route/status/timing only, never the question.
 import { chat } from "./ai.js";
-import { utcDay, validInstallId } from "./ratelimit.js";
+import { utcDay, validInstallId, NEURON_KEY } from "./ratelimit.js";
 import { neutralize } from "./sanitize.js";
 
 const ROUTES = ["troop", "page", "policy", "ideas", "clarify"];
@@ -159,10 +159,12 @@ export async function handleInterpret(deps, b) {
   if (typeof b.message !== "string" || !b.message.trim() || b.message.length > 600) return bad("message must be 1..600 characters");
   const { store, cfg, now } = deps;
   const day = utcDay(now());
-  const keys = { [`xi:${b.installId}`]: cfg.dailyCap * INTERPRET_CAP_FACTOR, xg: (cfg.globalDailyCap || 120) * INTERPRET_CAP_FACTOR };
+  const keys = { [`xi:${b.installId}`]: cfg.dailyCap * INTERPRET_CAP_FACTOR };
+  if (cfg.globalDailyCap > 0) keys.xg = cfg.globalDailyCap * INTERPRET_CAP_FACTOR;
   let used;
-  try { used = await store.getUsage(day, Object.keys(keys)); } catch { return { status: 503, body: { error: { code: "not_ready", message: "Usage limiter unavailable." } } }; }
+  try { used = await store.getUsage(day, [...Object.keys(keys), NEURON_KEY]); } catch { return { status: 503, body: { error: { code: "not_ready", message: "Usage limiter unavailable." } } }; }
   if (Object.entries(keys).some(([k, cap]) => (used[k] || 0) >= cap)) return { status: 200, body: { route: "unknown", reason: "limit" } };
+  if (cfg.neuronBudget > 0 && (used[NEURON_KEY] || 0) >= cfg.neuronBudget) return { status: 200, body: { route: "unknown", reason: "limit" } };
   await store.bumpUsage(day, Object.keys(keys));
   const today = day;
   // Optional follow-up context: the previous (already name-masked) question and the plan it produced.
