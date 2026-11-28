@@ -90,15 +90,24 @@ export function pagesToLines(pages) {
     const sideStart = p.width * SIDEBAR_X;
     const multi = p.rows.filter((r) => r.cells.length > 1).length;
     const hasSidebar = multi >= 1 && p.rows.some((r) => r.cells.length > 1 && r.cells[r.cells.length - 1].x >= sideStart);
+    // Two-column pages (the Guide to Advancement): many lines have one cell on each half of the page. Reading across
+    // would splice the columns line by line, so read the whole left column first, then the right one.
+    // Lines of the two columns rarely share a baseline, so count lines with text in each half, not lines with both.
+    const mid = p.width * 0.47;
+    const leftRows = p.rows.filter((r) => r.cells.some((c) => c.x < mid)).length;
+    const rightRows = p.rows.filter((r) => r.cells.some((c) => c.x >= mid && c.x < sideStart)).length;
+    const twoCol = p.rows.length >= 8 && leftRows >= p.rows.length * 0.25 && rightRows >= p.rows.length * 0.25;
     const body = [];
+    const right = [];
     const side = [];
     for (const r of p.rows) {
       r.cells.forEach((c) => {
-        const isSide = hasSidebar && c.x >= sideStart;
-        (isSide ? side : body).push({ text: c.text, page: p.page, y: r.y, h: r.h, side: isSide });
+        const isSide = hasSidebar && !twoCol && c.x >= sideStart;
+        const isRight = twoCol && c.x >= mid;
+        (isSide ? side : isRight ? right : body).push({ text: c.text, page: p.page, y: r.y, h: r.h, side: isSide });
       });
     }
-    out.push(...body, ...side);
+    out.push(...body, ...right, ...side);
   }
   return out;
 }

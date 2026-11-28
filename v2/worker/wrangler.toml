@@ -36,8 +36,9 @@ USE_TOP_N = "5"
 # Long sections are split into several chunks: pull in ALL chunks of the best-matching section(s), up to this many chunks of context.
 EXPAND_SECTIONS = "2"
 CONTEXT_MAX_CHUNKS = "12"
-# Starting guess, not calibrated: tune it with the eval set (see README "Calibrating MIN_SCORE").
-MIN_SCORE = "0.5"
+# Calibrated 2026-11-28 with /admin/retrieve over the 61-question eval: right sections score >= 0.640 (most 0.66-0.86);
+# off-topic questions 0.48-0.67. 0.60 keeps every right section and screens out most off-topic ones before any AI call.
+MIN_SCORE = "0.6"
 # D16 limits (per UTC day). IP cap is higher than the install cap because a whole troop can share one network.
 DAILY_CAP = "40"
 IP_DAILY_CAP = "120"

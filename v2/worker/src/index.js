@@ -2,6 +2,7 @@
 import { getConfig } from "./config.js";
 import { createD1Store } from "./store.js";
 import { handleChat } from "./chat.js";
+import { embed } from "./ai.js";
 import { handleFeedback, feedbackSummary } from "./feedback.js";
 import { handleInterpret } from "./interpret.js";
 import { utcDay } from "./ratelimit.js";
@@ -108,6 +109,14 @@ async function route(request, env, deps, url) {
       if (j.error) return jsonResponse(400, errorBody("bad_request", j.error));
       const r = await ingest(deps, j.value);
       return jsonResponse(r.status, r.body);
+    }
+    // Calibration aid: raw vector scores for a question (embedding only, no chat model). Admin token required.
+    if (pathname === "/admin/retrieve" && method === "GET") {
+      const q = (url.searchParams.get("q") || "").slice(0, 500);
+      if (!q) return jsonResponse(400, errorBody("bad_request", "q required"));
+      const [qv] = await embed(deps.ai, deps.cfg, [(deps.cfg.embedQueryPrefix || "") + q]);
+      const r = await deps.vectors.query(qv, { topK: 10, returnMetadata: "all" });
+      return jsonResponse(200, { matches: (r.matches || []).map((m) => ({ score: Math.round(m.score * 1000) / 1000, source: m.metadata?.source, section: m.metadata?.section })) });
     }
     if (pathname === "/admin/stats" && method === "GET") {
       const body = await cachedJson(deps, "admin-stats", async () => {
