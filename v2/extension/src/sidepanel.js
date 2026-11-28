@@ -364,8 +364,11 @@ async function send(text) {
     catch (e) {
       if (e instanceof PullError || e instanceof ExportFormatError) throw e;
       if (e instanceof ApiError && (e.code === 'rate_limited' || e.code === 'bad_request')) throw e;
-      // Agent unavailable (network or model): fall back to the routed path below. The question is already shown.
+      // Agent unavailable (network or model): fall back to the routed path below, and say why (no silent switch).
       $('log').lastElementChild?.remove();
+      const why = e instanceof ApiError ? `${e.code}: ${e.message}` : `${(e && e.name) || 'Error'}: ${String((e && e.message) || e).slice(0, 160)}`;
+      console.warn('[ScouterBot] agent failed, using the basic path:', why);
+      showNotice(`The AI agent could not answer this one (${why}). ScouterBot used its basic question path instead.`);
     }
     const llm = await interpretQuestion(text);
     let mode;

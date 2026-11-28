@@ -2,6 +2,9 @@
 // request-body construction and the residual-risk scan. No DOM, no storage.
 import { createSession } from './session.js';
 import { findCandidates } from './heuristics.js';
+import { ITEM_WORDS } from '../advancement/item-words.js';
+// Rank, merit badge and award words ("Totin Chip", "Firem'n Chit") are not names.
+const isItemWords = (c) => String(c).toLowerCase().replace(/[’']/g, '').split(/\s+/).every((w) => ITEM_WORDS.has(w));
 import { parseExtraNames } from './names.js';
 
 export function createChatContext() {
@@ -35,7 +38,7 @@ export function checkTypedMessage(ctx, text, cfgExtra = []) {
   ctx.session.discover(null, [...cfgExtra, ...ctx.sessionNames]);
   const aliased = ctx.session.redactText(text);
   // typed text is free-form, so lowercase / unusual-spelling words are candidates too (users type 'is tyler brooks ready?')
-  return { aliased, candidates: findCandidates(aliased, { lowercase: true }) };
+  return { aliased, candidates: findCandidates(aliased, { lowercase: true }).filter((c) => !isItemWords(c)) };
 }
 /** choice: 'alias' (treat candidates as names) | 'asis' (explicit send as typed; known names/PII still masked). */
 export function finalizeMessage(ctx, text, choice, cfgExtra = []) {

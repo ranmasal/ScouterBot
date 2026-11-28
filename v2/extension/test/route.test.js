@@ -21,3 +21,10 @@ test("the leader's own I'm / I'll / I've are not masked as names", async () => {
   assert.equal(maskForInterpret("ensure I'm compliant", {}).masked, "ensure I'm compliant");
   assert.match(maskForInterpret("I'll ask Mr. Jones", {}).masked, /^I'll ask Mr\. Person 1$/);
 });
+
+test("award and badge words are not flagged as names by the typed-message check", async () => {
+  const { createChatContext, checkTypedMessage } = await import('../src/privacy/index.js');
+  const c = checkTypedMessage(createChatContext(), "Is the Totin Chip or Firem'n Chit required? Ask Mrs Garcia", []).candidates;
+  assert.ok(!c.some((x) => /totin|chip|chit/i.test(x)), JSON.stringify(c));
+  assert.ok(c.includes('Garcia'));
+});

@@ -21,7 +21,9 @@ test('minimal permissions', () => {
   assert.ok(!m.permissions.some((p) => /tabs|history|cookies|webRequest|identity|downloads|clipboard|<all_urls>/i.test(p)));
 });
 test('no remote code / custom CSP, no sync storage anywhere', () => {
-  assert.ok(!('content_security_policy' in m) || !/unsafe-eval|unsafe-inline|http:/.test(JSON.stringify(m.content_security_policy)));
+  // The only custom CSP allowed: local WebAssembly for the session library (sql.js, D37). No eval, inline or remote code.
+  const csp = m.content_security_policy;
+  assert.ok(!csp || JSON.stringify(csp) === JSON.stringify({ extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" }), JSON.stringify(csp));
   const walk = (d) => readdirSync(d).flatMap((f) => (f === 'node_modules' || f === 'test' ? [] : statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
   for (const f of walk(root).filter((x) => /\.(js|html|css|json)$/.test(x))) {
     const src = readFileSync(f, 'utf8');
