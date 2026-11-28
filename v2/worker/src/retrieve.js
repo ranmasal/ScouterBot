@@ -4,7 +4,7 @@
  * exact/prefix/vector: arrays of Vectorize matches {id, score, metadata}.
  * Returns up to cfg.useTopN entries as {id (1-based citation number), score, exact, chunk}.
  */
-export function mergeResults({ exact = [], prefix = [], vector = [] }, cfg) {
+export function mergeResults({ exact = [], prefix = [], keyword = [], vector = [] }, cfg) {
   const out = [];
   const seen = new Set();
   const push = (m, exact) => {
@@ -17,6 +17,8 @@ export function mergeResults({ exact = [], prefix = [], vector = [] }, cfg) {
   // Exact decimal-id hits bypass the score threshold: the user named the section.
   [...exact].sort(byScore).slice(0, 3).forEach((m) => push(m, true));
   [...prefix].sort(byScore).slice(0, 2).forEach((m) => push(m, true));
+  // Hybrid: the best keyword matches (already ranked by BM25) get a place even when their vector score is low.
+  keyword.slice(0, 2).forEach((m) => push(m, false));
   [...vector].sort(byScore).filter((m) => (m.score ?? 0) >= cfg.minScore).forEach((m) => push(m, false));
   return out.map((r, i) => ({
     id: i + 1,

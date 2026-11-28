@@ -45,6 +45,8 @@ export async function ingest(deps, rawBody) {
     upserts: changed.map((c) => ({ id: c.id, hash: fps.get(c.id) })),
     touchIds,
   });
+  // Keyword index for every chunk in the batch (no AI cost), so a plain re-push backfills it.
+  try { await store.upsertFts(chunks); } catch { /* table missing on an old database: vector search still works */ }
 
   // 3) Final batch: delete chunks of this source not seen in this run.
   let deleted = 0;

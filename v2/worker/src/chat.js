@@ -1,5 +1,5 @@
 // POST /api/chat. Pure-ish: all bindings arrive through `deps` = {store, ai, vectors, cfg, now, ipSalt}.
-import { parseQuery, prefixFilter, classifyMode } from "./query.js";
+import { parseQuery, prefixFilter, classifyMode, keywordQuery } from "./query.js";
 import { mergeResults } from "./retrieve.js";
 import { expandSections } from "./expand.js";
 import { buildMessages } from "./prompt.js";
@@ -71,12 +71,17 @@ export async function retrieveChunks(deps, message) {
   };
   // Filtered queries need the `secnum` metadata index; if it is missing they fail soft and plain vector search still works.
   const soft = (p) => p.catch(() => []);
-  const [vector, exact, ...prefix] = await Promise.all([
+  // Keyword (BM25) search runs alongside: finds passages that use the question's exact words ("texting", "vaping").
+  const kq = keywordQuery(message);
+  const keywordP = kq && deps.store.searchFts ? deps.store.searchFts(kq, 3).catch(() => []) : Promise.resolve([]);
+  const [vector, exact, keywordRows, ...prefix] = await Promise.all([
     run(null, cfg.topK),
     pq.sectionIds.length ? soft(run({ secnum: { $in: pq.sectionIds } }, 5)) : Promise.resolve([]),
+    keywordP,
     ...pq.prefixes.map((p) => soft(run(prefixFilter(p), 3))),
   ]);
-  return expandSections(vectors, mergeResults({ exact, prefix: prefix.flat(), vector }, cfg), cfg);
+  const keyword = keywordRows.map((r) => ({ id: r.id, score: 0, metadata: { source: r.source, docTitle: r.doc_title, section: r.section, url: r.url, text: r.text } }));
+  return expandSections(vectors, mergeResults({ exact, prefix: prefix.flat(), keyword, vector }, cfg), cfg);
 }
 
 export async function handleChat(deps, rawBody, ip) {

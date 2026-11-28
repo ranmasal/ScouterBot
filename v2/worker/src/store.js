@@ -44,8 +44,26 @@ export function createD1Store(db) {
       return (r.results || []).map((x) => x.id);
     },
     async deleteIds(ids) {
-      const st = slices(ids).map((p) => db.prepare(`DELETE FROM chunks WHERE id IN (${qs(p.length)})`).bind(...p));
+      const st = slices(ids).flatMap((p) => [
+        db.prepare(`DELETE FROM chunks WHERE id IN (${qs(p.length)})`).bind(...p),
+        db.prepare(`DELETE FROM chunks_fts WHERE id IN (${qs(p.length)})`).bind(...p),
+      ]);
       if (st.length) await db.batch(st);
+    },
+    /** Keyword index (hybrid retrieval): replace the rows for these chunks. Written for every chunk in a batch, changed or not. */
+    async upsertFts(chunks) {
+      const st = [];
+      for (const p of slices(chunks.map((c) => c.id))) st.push(db.prepare(`DELETE FROM chunks_fts WHERE id IN (${qs(p.length)})`).bind(...p));
+      for (const c of chunks) {
+        st.push(db.prepare("INSERT INTO chunks_fts (id, source, doc_title, section, url, text) VALUES (?,?,?,?,?,?)")
+          .bind(c.id, c.source, c.docTitle || "", c.section || "", c.url || "", c.text || ""));
+      }
+      if (st.length) await db.batch(st);
+    },
+    /** BM25 keyword search. `match` is an FTS5 query built by query.js keywordQuery(). */
+    async searchFts(match, limit = 5) {
+      const r = await db.prepare("SELECT id, source, doc_title, section, url, text, bm25(chunks_fts, 0, 0, 0, 2.0, 0, 1.0) AS rank FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?").bind(match, limit).all();
+      return r.results || [];
     },
     /** Recount a source after deletions (keeps updated_at). */
     async recount(source) {

@@ -47,3 +47,18 @@ export function classifyMode({ message, hasPage, requested }) {
   if (hasPage && !POLICY_STRONG.test(m) && !parseQuery(m).sectionIds.length) return "page";
   return "policy";
 }
+
+// Hybrid retrieval: words that carry meaning ("text", "privately", "vaping", "ATV"), as an FTS5 OR query.
+const STOP = new Set(`a about above after again all also am an and any are as at be because been before being below between both but by can
+could did do does doing down during each few for from further had has have having he her here hers him his how i if in into is it its
+just me more most my no nor not now of off on once only or other our out over own same she should so some such than that the their them
+then there these they this those through to too under until up very was we were what when where which while who whom why will with would
+you your yours scout scouts scouting troop unit leader leaders guide please tell know need needs okay ok allowed allow permitted rule rules use using around get got go going`.split(/\s+/));
+
+/** "Can I text a Scout privately about a campout?" -> '"text" OR "privately" OR "campout"' (null if nothing useful). */
+export function keywordQuery(message) {
+  const words = [...new Set((String(message ?? "").toLowerCase().match(/[a-z][a-z'-]{2,}/g) || [])
+    .map((w) => w.replace(/'s$/, "").replace(/[^a-z-]/g, ""))
+    .filter((w) => w.length >= 3 && !STOP.has(w)))].slice(0, 8);
+  return words.length ? words.map((w) => `"${w}"`).join(" OR ") : null;
+}

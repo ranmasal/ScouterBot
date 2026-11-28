@@ -505,3 +505,21 @@ test("a reply that leaks the system prompt is replaced, even if it carries citat
   assert.ok(!/Security rules/.test(j.reply));
   assert.deepEqual(j.sources, []);
 });
+
+test("hybrid retrieval: a keyword match is used even when its vector score is below MIN_SCORE; FTS rows follow ingest and delete", async () => {
+  let sent = "";
+  const t = setup({ env: { MIN_SCORE: "0.99" }, chatImpl: (m, input) => { sent = input.messages.at(-1).content; return { response: "Private online communications must include another registered leader or parent [1]." }; } });
+  const yp = mkChunk({ n: "9", section: "Youth Protection › Adult Supervision", text: "Overnight exceptions for Cub Scouts are listed here. Private online communications (texting, phone calls, chat) must include another registered leader or parent." });
+  await ingestChunks(t, [yp]);
+  assert.equal(t.db.raw.prepare("SELECT COUNT(*) n FROM chunks_fts").get().n, 1);
+  const j = await (await chat(t, { message: "Can I text a Scout privately about a campout?", mode: "policy" })).json();
+  assert.match(sent, /Private online communications/, "keyword hit reached the prompt despite MIN_SCORE 0.99");
+  assert.equal(j.sources.length, 1);
+  await t.admin("/admin/source/gss", { method: "DELETE" });
+  assert.equal(t.db.raw.prepare("SELECT COUNT(*) n FROM chunks_fts").get().n, 0);
+});
+
+test("policy prompt: a missing rule is never treated as permission", async () => {
+  const { SYSTEMS } = await import("../src/prompt.js");
+  assert.match(SYSTEMS.policy, /missing rule is NOT permission/);
+});

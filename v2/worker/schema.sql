@@ -40,3 +40,5 @@ CREATE TABLE IF NOT EXISTS feedback (
   n       INTEGER NOT NULL,
   PRIMARY KEY (day, verdict, mode, section)
 );
+-- Hybrid retrieval: keyword (BM25) index alongside the vector index. Porter stemming: "texting" matches "text".
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(id UNINDEXED, source UNINDEXED, doc_title UNINDEXED, section, url UNINDEXED, text, tokenize='porter unicode61');
