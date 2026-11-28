@@ -26,6 +26,7 @@ export function getConfig(env = {}) {
     contextMaxChunks: Math.max(1, num(env.CONTEXT_MAX_CHUNKS, 12)),
     modelTimeoutMs: num(env.MODEL_TIMEOUT_MS, 40000),
     firstTokenMs: num(env.FIRST_TOKEN_MS, 0),
+    agentTimeoutMs: num(env.AGENT_TIMEOUT_MS, 40000),
     // Optional JSON object merged into the main chat model's request (e.g. {"chat_template_kwargs":{"enable_thinking":false}}).
     chatExtra: (() => { try { const o = JSON.parse(env.CHAT_EXTRA_JSON || ""); return o && typeof o === "object" && !Array.isArray(o) ? o : null; } catch { return null; } })(),
     debugDiag: String(env.DEBUG_DIAG || "") === "1",

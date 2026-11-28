@@ -1,18 +1,18 @@
-import { chat, health, feedback, interpret, troop, normalizeBackendUrl, ApiError } from './api.js';
+import { chat, health, feedback, interpret, troop, agent, normalizeBackendUrl, ApiError } from './api.js';
 import { buildDigest, maskForTroop, restoreCodes } from './advancement/digest.js';
 import { runPlan } from './advancement/engine.js';
 import { maskForInterpret, restorePlan } from './advancement/mask.js';
 import { renderPreview } from './preview.js';
 import { getConfig, setBackendUrl, setExtraNames } from './storage.js';
 import { renderMarkdown } from './markdown.js';
-import { buildModel, ExportFormatError } from './advancement/model.js';
+import { buildModel, ExportFormatError, findScout } from './advancement/model.js';
 import { answerAdvancement } from './advancement/query.js';
 import { routeQuestion, TROOP_HINT } from './route.js';
 import { pullAdvancementExport, PullError } from './advancement/pull.js';
 import { buildPagePayload, createChatContext, resetContext, beginPageRead, checkTypedMessage, finalizeMessage, addSessionNames, scanBody, buildRedactedBody } from './privacy/index.js';
 
 const $ = (id) => document.getElementById(id);
-const state = { cfg: null, ctx: createChatContext(), busy: false, remaining: null, troopOk: false, adv: null, lastAsk: null, troopHist: [] };
+const state = { cfg: null, ctx: createChatContext(), busy: false, remaining: null, troopOk: false, adv: null, lastAsk: null, troopHist: [], agentHist: [] };
 const ADV_TTL_MS = 30 * 60 * 1000; // troop data is reused for 30 minutes, in memory only
 const allExtra = () => [...state.cfg.extraNames, ...state.ctx.sessionNames];
 const SITES = /^https:\/\/(advancements|scoutbook|www|my)\.scouting\.org\//;
@@ -255,12 +255,81 @@ function describeError(e) {
   return 'Something went wrong. Please try again.';
 }
 
+// ---------- D35: the agent. The model decides which tools it needs; browser tools run here on anonymized data. ----------
+const AGENT_ROUNDS = 4;
+async function askAgent(text) {
+  const ctx = state.ctx;
+  const m = state.adv ? state.adv.model : null;
+  // Names never go to the server: roster names become Scout codes, other name-like words "Person N".
+  const masking = m ? maskForTroop(text, m, state.adv.dg.codeOf) : maskForInterpret(text, {});
+  const show = (s) => masking.restore(state.adv ? restoreCodes(s, state.adv.dg.nameOf) : s);
+  addUser(text);
+  $('input').value = '';
+  let messages = [...state.agentHist, { role: 'user', content: masking.masked }];
+  let sources = [];
+  let usedTroop = false;
+  for (let round = 0; round < AGENT_ROUNDS; round++) {
+    setBusy(true, round ? 'Thinking it through…' : 'Thinking…');
+    const res = await agent(state.cfg.backendUrl, { installId: state.cfg.installId, messages, sources });
+    if (typeof res.remainingToday === 'number') setRemaining(res.remainingToday);
+    messages = [...messages, ...(res.added || [])];
+    sources = Array.isArray(res.sources) ? res.sources : sources;
+    if (!res.toolCalls) {
+      const reply = String(res.reply || '');
+      state.agentHist = [...state.agentHist, { role: 'user', content: masking.masked }, { role: 'assistant', content: reply }].slice(-8);
+      const note = usedTroop && state.adv ? `\n\n_Used Scoutbook Plus data pulled ${state.adv.pulledAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}; Scouts' names were replaced with codes before the AI saw it._` : '';
+      addFeedback(addBot(show(reply) + note, sources, 'agent'), 'agent', sources);
+      return;
+    }
+    for (const call of res.toolCalls) {
+      let content;
+      if (call.name === 'get_troop_advancement') {
+        setBusy(false);
+        if (!(await askTroopConsent())) content = 'The leader declined to open Scoutbook Plus, so the records are not available.';
+        else {
+          setBusy(true, state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS ? 'Reading your troop’s records…' : 'Getting your troop’s advancement from Scoutbook Plus…');
+          const adv = await troopData(/\b(refresh|re-?pull|latest|up[\s-]?to[\s-]?date)\b/i.test(text));
+          usedTroop = true;
+          // Names the question mentioned before the roster was loaded ("Person 1") -> their Scout codes.
+          const links = [];
+          for (let n = 1; n <= 9; n++) {
+            const name = masking.restore(`Person ${n}`);
+            if (name === `Person ${n}`) break;
+            const f = findScout(adv.model, name);
+            if (f && f.scout) links.push(`Person ${n} = ${adv.dg.codeOf.get(f.scout)}`);
+            else if (f && f.ambiguous) links.push(`Person ${n} = one of ${f.ambiguous.map((s) => adv.dg.codeOf.get(s)).join(', ')}`);
+          }
+          content = (links.length ? `In the leader's question: ${links.join('; ')}.\n` : '') + adv.dg.digest;
+        }
+      } else if (call.name === 'read_current_page') {
+        try {
+          const raw = await readPage();
+          if (beginPageRead(ctx, raw).reset) showNotice('New page: names were re-aliased.');
+          let page;
+          const build = () => { page = buildPagePayload(raw, ctx.session, { question: masking.masked, extraNames: allExtra() }).page; const body = { page }; return { body, flags: scanBody(body) }; };
+          setBusy(false);
+          content = (await confirmPreview(build, (t) => addSessionNames(ctx, [t]))) ? JSON.stringify(page) : 'The leader chose not to share the page.';
+        } catch (e) { content = e instanceof ApiError ? e.message : 'The page could not be read.'; }
+      } else content = 'Unknown tool.';
+      messages.push({ role: 'tool', tool_call_id: call.id, name: call.name, content });
+    }
+  }
+  addBot('I could not finish working that out. Could you ask it a little more simply?', [], 'agent');
+}
+
 async function send(text) {
   const ctx = state.ctx;
   showError(''); showNotice('');
   setBusy(true);
   try {
     // 1) The LLM interprets the question (names hidden). 2) If the server can't be reached, the built-in patterns decide.
+    try { return await askAgent(text); }
+    catch (e) {
+      if (e instanceof PullError || e instanceof ExportFormatError) throw e;
+      if (e instanceof ApiError && (e.code === 'rate_limited' || e.code === 'bad_request')) throw e;
+      // Agent unavailable (network or model): fall back to the routed path below. The question is already shown.
+      $('log').lastElementChild?.remove();
+    }
     const llm = await interpretQuestion(text);
     let mode;
     if (llm) {
@@ -323,6 +392,7 @@ function newChat() {
   resetContext(state.ctx); // alias map, history and session names are dropped together
   state.lastAsk = null;
   state.troopHist = [];
+  state.agentHist = [];
   $('log').textContent = '';
   showError(''); showNotice('');
 }

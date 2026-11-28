@@ -99,7 +99,10 @@ export function buildDigest(model, { unit = '', pulledAt = new Date(), today = n
     lines.push(parts.join(' | '));
   }
 
-  const head = `UNIT: ${unit ? 'the leader\'s unit' : 'unknown'}\nFACTS:\n${facts.map((f) => `- ${f}`).join('\n')}\nSCOUTS (code | current rank | ranks earned | next rank | merit badges earned | awards earned | started but unfinished). Earned items are awarded unless marked (TO PRESENT) or (NEEDS APPROVAL):\n`;
+  const head = `SCOUTBOOK PLUS ADVANCEMENT RECORDS for the leader's unit. Each Scout is a code (S1, S2...). The export lists only what has been recorded. ` +
+    `Ranks, merit badges and awards (special awards such as Totin' Chip or National Outdoor Awards) are listed separately. ` +
+    `Earned items are awarded (presented) unless marked (TO PRESENT) = approved but not yet presented, or (NEEDS APPROVAL) = completed but not yet approved by a leader. ` +
+    `"started" = some requirements recorded but the item not complete. FACTS were computed exactly from every row.\nFACTS:\n${facts.map((f) => `- ${f}`).join('\n')}\nSCOUTS (code | current rank | ranks earned | next rank | merit badges earned | awards earned | started but unfinished). Earned items are awarded unless marked (TO PRESENT) or (NEEDS APPROVAL):\n`;
   let body = '';
   let truncated = false;
   for (const l of lines) {
