@@ -85,3 +85,19 @@ test("an answer about Scouts with no unit data looked at is sent back once", asy
   assert.equal(r.body.toolCalls[0].name, "query_unit_data");
   assert.ok(r.body.added.some((m) => m.role === "user" && /no unit data was queried/.test(m.content)));
 });
+
+test("a long answer with no lookup at all is sent back once to search the guides", async () => {
+  const long = "Checklist: " + "make sure every adult is trained. ".repeat(15);
+  const d = deps([say(long), call("search_official_guides", { query: "mixed gender camping leadership" }), say("Per the guide, ... [1]")]);
+  const r = await handleAgent(d, body([{ role: "user", content: "Give me a compliance checklist for a coed campout" }]), "ip");
+  assert.equal(r.status, 200);
+  assert.match(r.body.reply, /\[1\]/);
+  assert.ok(r.body.added.some((m) => m.role === "user" && /without looking anything up/.test(m.content)));
+});
+
+test("[SOURCE n] citations are normalized to [n] and listed", async () => {
+  const d = deps([call("search_official_guides", { query: "texting" }), say("Must include another adult [SOURCE 1].")]);
+  const r = await handleAgent(d, body([{ role: "user", content: "Can I text a Scout?" }]), "ip");
+  assert.match(r.body.reply, /adult \[1\]\./);
+  assert.equal(r.body.sources.length, 1);
+});

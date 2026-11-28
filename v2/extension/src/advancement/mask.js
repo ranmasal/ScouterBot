@@ -42,6 +42,7 @@ export function maskForInterpret(text, { scouts = [], badgeNames = [] } = {}) {
   // flags ordinary words like "partway", which the interpreter needs).
   for (const cand of findCandidates(masked, { lowercase: false })) {
     if (/^Person \d+$/.test(cand)) continue;
+    if (/^I(?:['’](?:m|ll|d|ve))?$/i.test(cand)) continue; // "I'm", "I'll", "I'd", "I've" are the leader, not a name
     const words = cand.toLowerCase().replace(/[’']/g, '').split(/\s+/);
     if (words.every((w) => KEEP.has(w) || badgeWords.has(w) || ITEM_WORDS.has(w) || w === 'person' || /^\d+$/.test(w))) continue;
     // "American Heritage merit badge", "Totin' Chip award": a word right before merit badge / MB / award is a badge name.

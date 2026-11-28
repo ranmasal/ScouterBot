@@ -15,3 +15,9 @@ test('whole-troop questions route to the troop even without the interpreter', as
     assert.equal(routeQuestion(q).kind, 'troop', q);
   for (const q of ['Can a 17-year-old drive to the campout?', 'What is Tenderfoot requirement 5a?']) assert.equal(routeQuestion(q).kind, 'server', q);
 });
+
+test("the leader's own I'm / I'll / I've are not masked as names", async () => {
+  const { maskForInterpret } = await import('../src/advancement/mask.js');
+  assert.equal(maskForInterpret("ensure I'm compliant", {}).masked, "ensure I'm compliant");
+  assert.match(maskForInterpret("I'll ask Mr. Jones", {}).masked, /^I'll ask Mr\. Person 1$/);
+});

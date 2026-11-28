@@ -184,7 +184,7 @@ export async function handleAgent(deps, b, ip) {
   // Lookups already made in this question (from the client's conversation too): an identical repeat is not re-run.
   const done = new Set(convo.filter((m) => m.role === "assistant" && m.tool_calls).flatMap((m) => m.tool_calls.map((c) => `${c.function.name}|${String(c.function.arguments).toLowerCase().replace(/\s+/g, " ")}`)));
 
-  let nudged = false;
+  let nudged = false, nudgedPolicy = false;
   for (let n = 0; n < MAX_MODEL_CALLS; n++) {
     let out;
     try { out = await think(deps, messages, { final: n === MAX_MODEL_CALLS - 1 }); }
@@ -193,6 +193,14 @@ export async function handleAgent(deps, b, ip) {
       // Guardrail check: facts about Scouts (codes) with no unit data looked at for THIS question -> send it back once.
       const lastUser = messages.map((m) => m.role).lastIndexOf("user");
       const looked = messages.slice(lastUser + 1).some((m) => m.role === "tool" && (m.name === "query_unit_data" || m.name === "read_current_page"));
+      // Guardrail check: a substantial answer with no lookup at all for this question -> send it back once to ground it.
+      const anyTool = messages.slice(lastUser + 1).some((m) => m.role === "tool");
+      if (!anyTool && !nudgedPolicy && out.text.length > 300 && n < MAX_MODEL_CALLS - 2) {
+        nudgedPolicy = true;
+        const nudge = { role: "user", content: "(ScouterBot check: you answered without looking anything up. Any Scouting America rule, policy or requirement in the answer must come from search_official_guides or get_official_requirements, with citations. Look it up first; label anything that is not from a tool as general knowledge.)" };
+        messages.push(nudge); added.push(nudge);
+        continue;
+      }
       if (!looked && !nudged && /\bS\d{1,3}\b/.test(out.text) && n < MAX_MODEL_CALLS - 2) {
         nudged = true;
         const nudge = { role: "user", content: "(ScouterBot check: that answer states facts about Scouts, but no unit data was queried for this question. Query the unit data first, or say that you cannot tell.)" };
@@ -201,7 +209,8 @@ export async function handleAgent(deps, b, ip) {
       }
       // The fallback model sometimes echoes the flattened "(Looking up: ...)" notes instead of answering.
       if (/^\s*\(Looking up:/i.test(out.text)) return { status: 200, body: { reply: "I couldn't finish working that out. Try breaking it into smaller questions (for example, ask about one Scout or one rank at a time).", sources: [], added, remainingToday: rl.remaining } };
-      const { text } = sanitizeCitations(out.text, sources.map((s) => s.id));
+      // "[SOURCE 3]" / "[Source 3]" -> "[3]" so citations link to the source list.
+      const { text } = sanitizeCitations(out.text.replace(/\[\s*source\s+(\d{1,2})\s*\]/gi, "[$1]"), sources.map((s) => s.id));
       const cited = new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1])));
       return { status: 200, body: { reply: text, sources: sources.filter((s) => cited.has(s.id)), added, remainingToday: rl.remaining } };
     }
