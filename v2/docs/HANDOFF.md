@@ -1,0 +1,99 @@
+# ScouterBot v2: session handoff (2026-11-28)
+
+Paused on purpose: Cloudflare's free Workers AI allowance (10,000 neurons/day) ran out at about 05:00 UTC on
+2026-11-28, mostly because of testing. It resets at 00:00 UTC. Everything below is committed on branch
+`v2-feature-build` (latest `f82d0c7`) and deployed to `https://scouterbot.scouterbot.workers.dev`.
+
+## How the leader wants this built (read first)
+
+- **The LLM reasons and decides.** It gets its purpose, where the information is, the guardrails, and tools, and works
+  out what the question means and which tools to use. No answer templates, no "list of question types", no canned
+  layouts or suggestion lists in prompts. When something fails, fix the *data* or the *tools*, or enforce a guardrail
+  in code; do not add a rule that scripts the answer.
+- **Answers must be grounded.** Policy comes from the indexed official guides (cited). Unit facts come from the unit's
+  own records. General knowledge must be labeled as such.
+- **Don't waste the free tier.** No live AI tests without the leader asking, and say the cost first. Check things
+  locally (the session library runs in Node against the real export with no AI).
+- **Never install anything into OneDrive.** Install to scratch/local folders and copy only what the project needs.
+- **Loop through options and test instead of asking** for things that can be decided by testing, but the leader
+  decides anything that changes privacy, cost or billing.
+- The leader tests with deliberately unusual ("curveball") questions. Build for questions nobody anticipated.
+
+## Architecture now (decisions D35-D37 in DESIGN.md)
+
+1. **Agent (`worker/src/agent.js`, `POST /api/agent`).** One system prompt: PURPOSE / WHERE INFORMATION IS /
+   GUARDRAILS / HOW TO WORK. Tools:
+   - `search_official_guides` (Worker): hybrid RAG over the indexed guides (vector + BM25 keyword, D31).
+   - `get_official_requirements` (Worker): exact requirement list of one rank, merit badge or Scouts BSA award, looked
+     up by name in the keyword index (`officialRequirements()`).
+   - `query_unit_data` (browser): one read-only SQLite SELECT over the session library. Schema in
+     `extension/src/library/db.js` `SCHEMA`, copied to `worker/src/unit-schema.js` (a test keeps them identical).
+   - `read_current_page` (browser): the open Scoutbook/scouting.org page, anonymized, after the privacy preview.
+   The extension holds the anonymized conversation; the Worker is stateless. Browser tool calls go back to the
+   extension, which runs them and posts the conversation again (up to 8 rounds; up to 10 model calls per request, the
+   last one must answer).
+2. **Guardrails enforced in code, not only in the prompt:** an answer that mentions Scout codes with no unit-data
+   lookup this question is sent back once; a long answer with no lookup at all is sent back once ("search the guides
+   and cite, or label general knowledge"); identical repeat lookups are not re-run; citations normalized to `[n]`
+   and checked against real sources; the fallback model's "(Looking up: ...)" echo is never shown as an answer.
+3. **Session library (`extension/src/library/db.js`, D37).** The Advancements Export (pulled from Scoutbook Plus by
+   `extension/src/advancement/pull.js`) is loaded into an in-memory sql.js database: tables `scouts`, `earned`
+   (one row per completed rank/merit badge/award; `program` Cub Scouts/Scouts BSA/Any; `status` needs approval /
+   to present / presented), `requirements` (one row per recorded requirement). Scouts are codes (S1...); names never
+   leave the browser and are restored only on screen. Destroyed on New chat, a new export, 30 min idle, or closing
+   the panel. sql.js is vendored in `extension/vendor/sqljs` (MIT); the manifest CSP allows only
+   `'wasm-unsafe-eval'` for it.
+4. **Models.** `@cf/zai-org/glm-4.7-flash` (thinking off). Fallback `@cf/meta/llama-3.3-70b-instruct-fp8-fast` when
+   GLM errors or is overloaded (it gets a flattened, tool-free history). Llama costs ~5x the neurons.
+5. **Budget (D33).** Every model call is metered from the model's reported neurons into the D1 `usage` key `gn`
+   (late answers after a timeout are metered too). Questions stop at `NEURON_BUDGET` = 8,000. When Cloudflare reports
+   its own allocation is used up (error 4006) the Worker stops calling models for the day and returns a clear
+   "free daily AI allowance is used up" message.
+6. **Index.** Guide to Safe Scouting, Guide to Advancement (two-column PDF fix), rank requirements, merit badge
+   requirements, and (new today) ~180 Scouts BSA award requirements from `api.scouting.org/advancements/awards`
+   (crawler source `awards`, type `awardapi`).
+7. **Older paths still present as fallback:** `/api/interpret` + local plan engine (`engine.js`), `/api/troop`
+   (digest), `/api/chat`. The side panel uses the agent first and now shows the agent's error when it falls back.
+
+## Verified live today (against the real troop export)
+
+- Most merit badges/awards per Scout: exact. Only-one-Scout badges: exact (19). Court of Honor "to present" list:
+  exact (17 MB, 15 awards, 4 ranks). S12's National Outdoor Achievement Awards: correct.
+- Coed campout compliance checklist: after the push-back, 3 guide searches and a cited checklist (one wrong line:
+  "Outdoor Code" quoted the Scout Oath).
+- National Honor Patrol "what's left" per Scout: correct (official list minus recorded rows).
+- Cost: ~57 neurons per question with the session library (was ~1,000 with the full troop digest in the prompt).
+
+## Open issues (in priority order)
+
+1. **Not yet tested in Chrome** since the session library and the "I'm"/Totin' Chip fixes. First test after the
+   reset: reload the extension, ask the leader's Totin' Chip question ("Who hasn't earned their Totin' Chip?").
+   If the agent fails, the side panel now shows why.
+2. **"What's left" across many Scouts (e.g. "closest to Eagle and what exactly is left") fails.** The model must
+   combine official lists with records itself and loses track. Likely fix (data, not template): load official
+   requirement lists into the session library as a table (`official_requirements(item, number, text)`), sent from
+   the Worker, so "what is left" is one `EXCEPT`/`NOT EXISTS` query.
+3. **Name masking over-replaces** capitalised words not in its ~6,500-word list (Camp Bowman, Lake Erie, Pittsburgh,
+   Leatherman become "Person 1"). The agent path also skipped the "Check for names" prompt. Proposed (leader has not
+   decided yet): exact roster names + clear name patterns (Mr./Mrs., "named", first-name list) are replaced; other
+   possible names go to the "Check for names" prompt; places/brands pass.
+4. **More Scoutbook reports** for the library (Scout/Members Export, Activity Log for camping nights/service hours,
+   others). Catalog idea: the agent sees which reports exist and pulls them on demand. Order of the Arrow, positions,
+   camping nights are NOT in the Advancements Export; the bot must say so, not guess.
+5. **Purchasing:** the public award list has `price` and `sku`; a prices table in the library would answer "what will
+   the Court of Honor cost".
+6. Ambiguity handling: "how many awards" counted distinct types (16) not total (32) and said so; acceptable but watch.
+7. Meter vs. Cloudflare drift: compare `/admin/stats` usageToday with Cloudflare analytics
+   (`aiInferenceAdaptiveGroups` via the Cloudflare GraphQL API) after a day of normal use.
+
+## How to resume
+
+- Worker: `cd worker && npm test` (99 tests) then `npx wrangler deploy`.
+- Extension: `cd extension && node --test test/*.test.js` (91 pass; 4 files need jsdom, not installed, and fail).
+- Reload the unpacked extension in Chrome (ID `ghicmmeoggijcobelkfdelehkdjgmogj`) after extension changes.
+- Admin token: `worker/.scouterbot-secrets.txt` is the copy the live Worker accepts (the user-folder copy is stale;
+  `worker/secrets.ps1` Repair-ScouterbotSecrets has not been run).
+- Re-index awards: `cd crawler && ADMIN_TOKEN=... node crawl.mjs --only awards --worker https://scouterbot.scouterbot.workers.dev`.
+- Local, no-AI checks of the library: load the export with sql.js in Node (`createLibrary(SQL).loadAdvancements(csv)`)
+  and run SQL; this is how today's answers were verified.
+- Budget today: check D1 `SELECT n FROM usage WHERE day=<UTC day> AND k='gn'` and `/admin/stats`.
