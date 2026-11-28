@@ -7,7 +7,7 @@ import { getConfig, setBackendUrl, setExtraNames } from './storage.js';
 import { renderMarkdown } from './markdown.js';
 import { buildModel, ExportFormatError } from './advancement/model.js';
 import { answerAdvancement } from './advancement/query.js';
-import { routeQuestion } from './route.js';
+import { routeQuestion, TROOP_HINT } from './route.js';
 import { pullAdvancementExport, PullError } from './advancement/pull.js';
 import { buildPagePayload, createChatContext, resetContext, beginPageRead, checkTypedMessage, finalizeMessage, addSessionNames, scanBody, buildRedactedBody } from './privacy/index.js';
 
@@ -188,6 +188,9 @@ async function interpretQuestion(text) {
   if (plan.route === 'troop' && plan.op === 'unsupported') return { kind: 'troop', run: () => runPlan(restorePlan(plan, restore), null), need: plan.need };
   if (plan.route === 'troop') { const p = restorePlan(plan, restore); return { kind: 'troop', run: (model, meta) => runPlan(p, model, meta) }; }
   if (plan.route === 'clarify') return { kind: 'clarify', question: restore(plan.question) };
+  // A clear whole-troop question ("progress report", "how are we doing") is about the troop's records even if the
+  // interpreter (or its backup model) called it ideas or policy; the troop AI can still give suggestions.
+  if ((plan.route === 'ideas' || plan.route === 'policy') && TROOP_HINT.test(text)) return { kind: 'troop', run: () => runPlan({ route: 'troop', op: 'unsupported', need: 'troop overview' }, null) };
   return { kind: plan.route };
 }
 

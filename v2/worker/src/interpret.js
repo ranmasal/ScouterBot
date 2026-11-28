@@ -42,6 +42,7 @@ For route "troop" add "op" and its fields:
   For ONE named item ("anybody partway through Cooking?") use "item_status" with "focus": "in_progress" instead.
 - "unsupported": the question IS about the troop's own records but none of the ops above can answer it. Fields: "need": a short description of what was asked (no names; keep placeholders).
 A question that asks to list, count, show or compare the troop's Scouts or their records is ALWAYS route "troop" (use "unsupported" if no op fits). Never send such a question to "policy".
+A progress report, "how are we doing", "what's pending", or suggestions for helping OUR Scouts advance is route "troop" with op "unsupported" (the troop assistant reads the records and writes it), never "ideas" or "policy".
 Dates are YYYY-MM-DD. Resolve them from TODAY using whole calendar periods: "last month" = the first to the last day of the previous calendar month; "this month" = the 1st of this month to TODAY; "this year" = January 1 to TODAY; "in June" = June 1-30 of the most recent June; "this summer" = June 1 to August 31.
 Prefer "policy" over "clarify" for questions about rules, roles or permissions ("who can sign off", "who may approve") and for national or council-wide statistics (policy will say if the guides do not cover it). Use "clarify" only when it could be either the troop's own records or a rule.
 
@@ -70,6 +71,8 @@ Q: Can you list all awards in progress by Scout?
 {"route":"troop","op":"in_progress_list","of":"award","scout":null,"by":"scout"}
 Q: What is Person 1 working on right now?
 {"route":"troop","op":"in_progress_list","of":null,"scout":"Person 1","by":"item"}
+Q: Can you give me a progress report of the troop and suggestions to get our Scouts moving in rank?
+{"route":"troop","op":"unsupported","need":"troop progress report with suggestions"}
 Q: Which Scouts have the most camping nights?
 {"route":"troop","op":"unsupported","need":"camping nights per Scout"}
 Q: What is Tenderfoot requirement 5a?
