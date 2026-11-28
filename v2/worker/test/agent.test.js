@@ -28,14 +28,14 @@ test("agent: runs the guide search itself and cites only real sources", async ()
   assert.equal(r.status, 200);
   assert.match(r.body.reply, /\[1\]/); assert.ok(!r.body.reply.includes("[7]"));
   assert.equal(r.body.sources.length, 1); assert.equal(r.body.sources[0].url, "https://example.org/gss");
-  assert.equal(d.seen[0].tools.length, 5);
+  assert.equal(d.seen[0].tools.length, 4);
 });
 
 test("agent: browser tools go back to the extension, then the answer comes from the returned data", async () => {
-  const d = deps([call("get_troop_advancement")]);
+  const d = deps([call("query_unit_data", { sql: "SELECT scout FROM scouts" })]);
   const r1 = await handleAgent(d, body([{ role: "user", content: "How are we doing?" }]), "ip");
-  assert.deepEqual(r1.body.toolCalls, [{ id: "c_get_troop_advancement", name: "get_troop_advancement", arguments: "{}" }]);
-  const convo = [{ role: "user", content: "How are we doing?" }, ...r1.body.added, { role: "tool", tool_call_id: "c_get_troop_advancement", name: "get_troop_advancement", content: "S1 | rank Star" }];
+  assert.deepEqual(r1.body.toolCalls, [{ id: "c_query_unit_data", name: "query_unit_data", arguments: JSON.stringify({ sql: "SELECT scout FROM scouts" }) }]);
+  const convo = [{ role: "user", content: "How are we doing?" }, ...r1.body.added, { role: "tool", tool_call_id: "c_query_unit_data", name: "query_unit_data", content: "S1 | rank Star" }];
   const d2 = deps([say("S1 is a Star Scout.")]);
   const r2 = await handleAgent(d2, body(convo), "ip");
   assert.equal(r2.body.reply, "S1 is a Star Scout.");
@@ -71,4 +71,17 @@ test("official lookup: an award is not confused with its add-on devices", async 
   const db = { prepare: () => ({ bind: (p) => ({ all: async () => ({ results: p.startsWith("%") ? rows : [] }) }) }) };
   const r = await officialRequirements(db, "National Outdoor Achievement Award (Camping)");
   assert.equal(r.text, "camp 25 nights");
+});
+
+test("the unit-data schema the agent is told matches the tables the extension builds", async () => {
+  const { UNIT_SCHEMA } = await import("../src/unit-schema.js");
+  const { SCHEMA } = await import("../../extension/src/library/db.js");
+  assert.equal(UNIT_SCHEMA, SCHEMA);
+});
+
+test("an answer about Scouts with no unit data looked at is sent back once", async () => {
+  const d = deps([say("S12 earned 38 badges."), call("query_unit_data", { sql: "SELECT 1" })]);
+  const r = await handleAgent(d, body([{ role: "user", content: "Which badges has only one Scout earned?" }]), "ip");
+  assert.equal(r.body.toolCalls[0].name, "query_unit_data");
+  assert.ok(r.body.added.some((m) => m.role === "user" && /no unit data was queried/.test(m.content)));
 });

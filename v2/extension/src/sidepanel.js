@@ -1,5 +1,6 @@
 import { chat, health, feedback, interpret, troop, agent, normalizeBackendUrl, ApiError } from './api.js';
 import { buildDigest, maskForTroop, restoreCodes, itemRecords } from './advancement/digest.js';
+import { createLibrary } from './library/db.js';
 import { runPlan } from './advancement/engine.js';
 import { maskForInterpret, restorePlan } from './advancement/mask.js';
 import { renderPreview } from './preview.js';
@@ -169,7 +170,8 @@ async function troopData(fresh) {
   if (!fresh && state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS) return state.adv;
   const r = await pullAdvancementExport((m) => setBusy(true, m));
   const model = buildModel(r.csv);
-  state.adv = { model, unit: r.unit, pulledAt: r.pulledAt, dg: buildDigest(model, { unit: r.unit, pulledAt: r.pulledAt }) };
+  state.adv = { model, csv: r.csv, unit: r.unit, pulledAt: r.pulledAt, dg: buildDigest(model, { unit: r.unit, pulledAt: r.pulledAt }) };
+  if (state.lib) { state.lib.close(); state.lib = null; } // the session library is rebuilt from the new export
   state.troopHist = []; // codes may shift with a new export, so earlier troop turns are dropped
   return state.adv;
 }
@@ -256,7 +258,24 @@ function describeError(e) {
 }
 
 // ---------- D35: the agent. The model decides which tools it needs; browser tools run here on anonymized data. ----------
-const AGENT_ROUNDS = 6;
+const AGENT_ROUNDS = 8;
+// D37: the session library (in-memory SQLite) of Scoutbook reports pulled this session. Built on first use; destroyed by
+// New chat, a new export, LIB_IDLE_MS without use, or closing the side panel. Nothing is written to disk.
+const LIB_IDLE_MS = 30 * 60 * 1000;
+let libTimer = null;
+async function unitLibrary(text) {
+  if (!(await askTroopConsent())) return null;
+  setBusy(true, state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS ? 'Reading your unit’s records…' : 'Getting your unit’s advancement from Scoutbook Plus…');
+  const adv = await troopData(/\b(refresh|re-?pull|latest|up[\s-]?to[\s-]?date)\b/i.test(text));
+  if (!state.lib) {
+    const SQL = await globalThis.initSqlJs({ locateFile: (f) => chrome.runtime.getURL('vendor/sqljs/' + f) });
+    state.lib = createLibrary(SQL);
+    state.lib.loadAdvancements(adv.csv, adv.pulledAt);
+  }
+  clearTimeout(libTimer);
+  libTimer = setTimeout(() => { if (state.lib) { state.lib.close(); state.lib = null; } }, LIB_IDLE_MS);
+  return state.lib;
+}
 async function askAgent(text) {
   const ctx = state.ctx;
   const m = state.adv ? state.adv.model : null;
@@ -283,7 +302,14 @@ async function askAgent(text) {
     }
     for (const call of res.toolCalls) {
       let content;
-      if (call.name === 'get_requirement_records') {
+      if (call.name === 'query_unit_data') {
+        setBusy(false);
+        let a = {};
+        try { a = JSON.parse(call.arguments || '{}'); } catch { /* ignore */ }
+        const lib = await unitLibrary(text);
+        if (!lib) content = 'The leader declined to open Scoutbook Plus, so the unit records are not available.';
+        else { usedTroop = true; setBusy(true, 'Checking your unit’s records…'); content = lib.query(String(a.sql || '')); }
+      } else if (call.name === 'get_requirement_records') {
         setBusy(false);
         if (!(await askTroopConsent())) content = 'The leader declined to open Scoutbook Plus, so the records are not available.';
         else {
@@ -404,6 +430,7 @@ function newChat() {
   state.lastAsk = null;
   state.troopHist = [];
   state.agentHist = [];
+  if (state.lib) { state.lib.close(); state.lib = null; } // the session library is destroyed with the chat
   $('log').textContent = '';
   showError(''); showNotice('');
 }
