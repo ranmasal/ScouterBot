@@ -1,5 +1,5 @@
 import { chat, health, feedback, interpret, troop, agent, normalizeBackendUrl, ApiError } from './api.js';
-import { buildDigest, maskForTroop, restoreCodes } from './advancement/digest.js';
+import { buildDigest, maskForTroop, restoreCodes, itemRecords } from './advancement/digest.js';
 import { runPlan } from './advancement/engine.js';
 import { maskForInterpret, restorePlan } from './advancement/mask.js';
 import { renderPreview } from './preview.js';
@@ -256,7 +256,7 @@ function describeError(e) {
 }
 
 // ---------- D35: the agent. The model decides which tools it needs; browser tools run here on anonymized data. ----------
-const AGENT_ROUNDS = 4;
+const AGENT_ROUNDS = 6;
 async function askAgent(text) {
   const ctx = state.ctx;
   const m = state.adv ? state.adv.model : null;
@@ -283,7 +283,18 @@ async function askAgent(text) {
     }
     for (const call of res.toolCalls) {
       let content;
-      if (call.name === 'get_troop_advancement') {
+      if (call.name === 'get_requirement_records') {
+        setBusy(false);
+        if (!(await askTroopConsent())) content = 'The leader declined to open Scoutbook Plus, so the records are not available.';
+        else {
+          setBusy(true, 'Looking up requirement records…');
+          const adv = await troopData(false);
+          usedTroop = true;
+          let a = {};
+          try { a = JSON.parse(call.arguments || '{}'); } catch { /* ignore */ }
+          content = itemRecords(adv.model, adv.dg.codeOf, String(a.item || ''), /^S\d{1,3}$/.test(String(a.scout || '')) ? String(a.scout) : null);
+        }
+      } else if (call.name === 'get_troop_advancement') {
         setBusy(false);
         if (!(await askTroopConsent())) content = 'The leader declined to open Scoutbook Plus, so the records are not available.';
         else {

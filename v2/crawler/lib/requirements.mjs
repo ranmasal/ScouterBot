@@ -133,3 +133,28 @@ export async function buildMeritBadgePages(src, { loader, builder, log, warnings
   }
   return pages;
 }
+
+//  - "awardapi": requirements of Scouts BSA youth awards (Totin' Chip, National Outdoor Achievement Awards, World
+//    Conservation, Eagle Palms...) from the same public advancement data. One chunk per award.
+const NOT_YOUTH_AWARD = /council|district|lodge|cub scout|webelos|\blion\b|tiger|venturing|venturer|sea scout|adult|scouter|leader|volunteer|unit award|journey to excellence|most connected|retired/i;
+export async function buildAwardApi(src, { loader, builder, log, warnings }) {
+  const base = src.api.replace(/\/+$/, '');
+  const listBuf = await loader.get(`${base}/awards`, 'json');
+  if (!listBuf) throw new Error(`Award list not found at ${base}/awards`);
+  const today = new Date().toISOString().slice(0, 10);
+  const awards = (json(listBuf).awards || []).filter((a) => a.adultAward !== 'True' && ['Scouts BSA', 'All'].includes(a.program)
+    && (!a.expiredDate || a.expiredDate > today) && !NOT_YOUTH_AWARD.test(a.name || ''));
+  let pages = 1;
+  for (const a of awards) {
+    const buf = await loader.get(`${base}/awards/${a.id}/requirements`, 'json');
+    if (!buf) { warnings.push(`no requirements for ${a.name}`); continue; }
+    pages++;
+    const j = json(buf);
+    const reqs = (j.requirements || []).filter((r) => clean(r.name));
+    if (!reqs.length) continue;
+    log(`  ${a.name}: ${reqs.length} requirement lines`);
+    const paras = groupRankRequirements(reqs).flatMap((g) => g.paras);
+    builder.add({ section: `${a.name} award (${j.version || 'current'} requirements)`, url: src.citeUrl, paras });
+  }
+  return pages;
+}

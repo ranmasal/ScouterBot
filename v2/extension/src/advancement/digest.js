@@ -15,7 +15,7 @@ const CUB = /cub scout|webelos|arrow of light|whittling chip|bobcat|nova
 // Requirement numbers ("3(a)" -> "3a"); award requirements are long sentences, so those are just counted.
 const reqList = (p) => {
   const nums = p.reqs.map((r) => String(r).replace(/[()]/g, '')).filter((r) => /^\d{1,2}[a-z0-9]{0,4}$/i.test(r));
-  if (nums.length < p.reqs.length || p.kind === 'award') return `${p.reqs.length} requirements recorded`;
+  if (nums.length < p.reqs.length || p.kind === 'award') return `${p.reqs.length} requirements recorded; which ones: get_requirement_records`;
   nums.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   return nums.length > 14 ? `${nums.length} requirements recorded, up to ${nums[nums.length - 1]}` : nums.join(',');
 };
@@ -138,3 +138,37 @@ export function restoreCodes(reply, nameOf) {
   return String(reply ?? '').replace(/\bS(\d{1,3})\b/g, (m) => nameOf.get(m) ?? m);
 }
 export { mbKey };
+
+/**
+ * D36 tool get_requirement_records: every recorded requirement row for one item (rank, merit badge or award), per Scout,
+ * with date and approval, plus whether the item itself is complete. `item` is matched loosely ("totin chip",
+ * "National Honor Patrol"); `scout` is an optional code. Returns plain text for the agent.
+ */
+export function itemRecords(model, codeOf, item, scout = null) {
+  const norm = (x) => String(x || '').toLowerCase().replace(/[’']/g, '').replace(/\b(merit badge|mb|award|rank|scout rank|requirements?)\b/g, ' ').replace(/[^a-z0-9#]+/g, ' ').trim();
+  const want = norm(item);
+  if (!want) return 'Say which rank, merit badge or award to look up.';
+  const names = new Set();
+  for (const s of model.scouts) for (const i of s.items) {
+    const m = /^(.*?) (?:Merit Badge |Award |Rank )?Requirements$/.exec(i.type);
+    names.add(m ? m[1] : i.adv.replace(/\s+MB$/, ''));
+  }
+  const exact = [...names].filter((n) => norm(n) === want);
+  const loose = exact.length ? exact : [...names].filter((n) => norm(n).length >= 3 && (norm(n).includes(want) || want.includes(norm(n))));
+  if (!loose.length) return `No Scout in the records has anything recorded for "${item}".`;
+  if (loose.length > 1 && !exact.length) return `"${item}" matches several items; ask again with one of: ${loose.slice(0, 15).join('; ')}.`;
+  const name = loose[0];
+  const key = norm(name);
+  const lines = [`RECORDS FOR: ${name}. Requirement rows are what has been recorded in Scoutbook; anything not listed has not been recorded.`];
+  for (const s of model.scouts) {
+    const code = codeOf.get(s);
+    if (scout && code !== scout) continue;
+    const done = s.items.find((i) => ['Rank', 'Merit Badges', 'Awards'].includes(i.type) && norm(i.adv) === key);
+    const rows = s.items.filter((i) => /Requirements$/.test(i.type) && norm(i.type) === key);
+    if (!done && !rows.length) continue;
+    const status = done ? `COMPLETE ${isoOf(done.date)}${mark(done)}` : 'not complete';
+    lines.push(`${code}: ${status}; recorded: ${rows.length ? rows.map((i) => `"${clean(i.adv)}" ${isoOf(i.date)}${i.approved ? '' : ' (needs approval)'}`).join('; ') : 'none'}`);
+  }
+  if (lines.length === 1) lines.push(scout ? `${scout} has nothing recorded for ${name}.` : 'Nobody has anything recorded for it.');
+  return lines.join('\n');
+}

@@ -79,6 +79,13 @@
       "type": "mbpages",
       "api": "https://api.scouting.org/advancements",
       "pagePattern": "https://www.scouting.org/merit-badges/{slug}/"
+    },
+    {
+      "id": "awards",
+      "docTitle": "Scouts BSA Award Requirements",
+      "type": "awardapi",
+      "api": "https://api.scouting.org/advancements",
+      "citeUrl": "https://www.scouting.org/awards/awards-central/"
     }
   ]
 }
