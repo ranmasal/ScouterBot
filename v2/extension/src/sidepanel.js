@@ -216,7 +216,10 @@ async function answerTroop(text, intentOrRun, need = null) {
   } catch (e) {
     if (e instanceof ApiError && e.code === 'rate_limited') setRemaining(0);
     if (need) feedback(state.cfg.backendUrl, { installId: state.cfg.installId, verdict: 'unsupported', mode: 'troop', sections: [need] }).catch(() => {});
-    addBot(local() + '\n\n_(The AI was not available, so this answer came from ScouterBot’s built-in troop reports.)_', [], 'troop');
+    const why = e instanceof ApiError && e.code === 'rate_limited'
+      ? 'ScouterBot’s free daily AI allowance is used up (it resets at midnight UTC), so this answer came from the built-in troop reports, which can’t write overviews or suggestions.'
+      : 'The AI could not be reached, so this answer came from ScouterBot’s built-in troop reports, which can’t write overviews or suggestions.';
+    addBot(local() + `\n\n_(${why})_`, [], 'troop');
     return;
   }
   const note = `\n\n_From Scoutbook Plus data pulled ${adv.pulledAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Names were replaced with codes before the AI saw the records.${adv.dg.truncated ? ' Your roster was too large to send in full; totals cover everyone.' : ''}_`;

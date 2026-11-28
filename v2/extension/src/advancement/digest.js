@@ -51,6 +51,22 @@ export function buildDigest(model, { unit = '', pulledAt = new Date(), today = n
   facts.push(`1-2 other requirements left for their next rank: ${rr.close.map((x) => `${code(x.s)} (${x.rank.label}: ${x.other.length} left, requirement ${x.other.map((q) => q.n).join(' and ')})`).join(', ') || 'none'}.`);
   const prog = inProgressItems(model);
   const progBy = (k) => prog.filter((p) => p.kind === k).length;
+  // Where Scouts are stuck: for each next rank, the requirements most Scouts still have open (helps "how do we get them moving").
+  const gaps = new Map(); // rank label -> { scouts, reqs: Map(n -> {short, count}) }
+  for (const s of model.scouts) {
+    const next = s.rankIndex + 1;
+    if (next >= SB_RANKS.length) continue;
+    const r = scoutRemaining(model, s, next);
+    if (!r.version) continue;
+    if (!gaps.has(r.rank.label)) gaps.set(r.rank.label, { scouts: 0, reqs: new Map() });
+    const g = gaps.get(r.rank.label);
+    g.scouts++;
+    for (const q of r.missing.filter((x) => !FINAL_STEP.test(x.short))) { const e = g.reqs.get(q.n) || { short: q.short, count: 0 }; e.count++; g.reqs.set(q.n, e); }
+  }
+  for (const [lbl, g] of gaps) {
+    const top = [...g.reqs].sort((a, b) => b[1].count - a[1].count).slice(0, 6).map(([n, e]) => `${n} ${e.short} (${e.count})`);
+    if (top.length) facts.push(`Working toward ${lbl} (${g.scouts} Scout${g.scouts === 1 ? '' : 's'}), requirements most often still open (not counting conference and board of review): ${top.join('; ')}.`);
+  }
   facts.push(`Started but not finished: ${progBy('merit_badge')} merit badges, ${progBy('award')} awards, ${progBy('rank')} ranks (beyond the next rank shown per Scout).`);
 
   // ---- one line per Scout ----
