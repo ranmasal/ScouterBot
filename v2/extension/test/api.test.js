@@ -43,7 +43,8 @@ test('error mapping', async () => {
     [503, { error: { code: 'not_ready', message: 'm' } }, 'not_ready', /not loaded/],
     [401, { error: { code: 'unauthorized', message: 'm' } }, 'unauthorized', /refused/],
     [400, { error: { code: 'bad_request', message: 'too long' } }, 'bad_request', /too long/],
-    [502, { error: { code: 'upstream', message: 'm' } }, 'upstream', /problem/],
+    [502, { error: { code: 'upstream', message: 'The AI model did not answer.' } }, 'upstream', /did not answer/],
+    [429, { error: { code: 'rate_limited', message: "ScouterBot's free daily AI allowance is used up. It resets at 00:00 UTC.", retryAfterSeconds: 3600 } }, 'rate_limited', /allowance is used up/],
     [500, null, 'upstream', /problem/],
     [429, null, 'rate_limited', /limit/],
   ];

@@ -9,6 +9,9 @@ export const PRICES = {
   "@cf/meta/llama-3.3-70b-instruct-fp8-fast": [26668, 204805],
 };
 
+export const EXHAUSTED = 1_000_000; // added to the counter when Cloudflare reports the free allocation is used up
+export const isAllocationError = (e) => /4006|daily free allocation/i.test(String((e && e.message) || e));
+
 export function neuronsFor(model, input, res) {
   const [pin, pout] = PRICES[model] || PRICES["@cf/zai-org/glm-4.7-flash"];
   const u = res && res.usage;
@@ -28,9 +31,16 @@ export function neuronsFor(model, input, res) {
 export function meteredAi(ai, store, now, waitUntil) {
   return {
     async run(model, input, opts) {
-      const res = await ai.run(model, input, opts);
+      const p = ai.run(model, input, opts);
+      // Billing continues even if the caller gives up (timeouts), so a plain answer is recorded whenever it arrives:
+      // waitUntil keeps the Worker alive until then.
+      const settle = p.then((res) => { if (!(res && typeof res.getReader === "function")) record(model, input, res); }, (e) => {
+        // Cloudflare's own "daily free allocation used up" (code 4006): stop calling models for the rest of the day.
+        if (isAllocationError(e)) store.addUsage(utcDay(now()), NEURON_KEY, EXHAUSTED).catch(() => {});
+      });
+      if (waitUntil) waitUntil(settle);
+      const res = await p;
       if (res && typeof res.getReader === "function") return meterStream(res, (usage) => record(model, input, { usage }));
-      record(model, input, res);
       return res;
     },
   };

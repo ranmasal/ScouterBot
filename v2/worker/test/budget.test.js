@@ -49,3 +49,26 @@ test("a model that sends no first word in time is abandoned for the fallback", a
   assert.equal(text, "fallback answer");
   assert.deepEqual(calls, [["slow", true], ["fast", false]]);
 });
+
+test("Cloudflare's 'daily free allocation used up' stops further model calls for the day", async () => {
+  const { isAllocationError, EXHAUSTED } = await import("../src/budget.js");
+  assert.ok(isAllocationError(new Error("4006: you have used up your daily free allocation of 10,000 neurons")));
+  const store = memStore();
+  const pending = [];
+  const ai = meteredAi({ run: async () => { throw new Error("4006: you have used up your daily free allocation of 10,000 neurons"); } }, store, () => new Date("2026-11-28T05:00:00Z"), (p) => pending.push(p));
+  await assert.rejects(ai.run("@cf/zai-org/glm-4.7-flash", { messages: [] }));
+  await Promise.all(pending);
+  assert.equal(store.m.get("gn"), EXHAUSTED);
+});
+
+test("an answer that arrives after the caller gave up is still metered", async () => {
+  const store = memStore();
+  const pending = [];
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  const ai = meteredAi({ run: () => slow }, store, () => new Date("2026-11-28T05:00:00Z"), (p) => pending.push(p));
+  ai.run("@cf/zai-org/glm-4.7-flash", { messages: [] }).catch(() => {}); // caller times out and moves on
+  release({ response: "late", usage: { neurons: 12.2 } });
+  await Promise.all(pending);
+  assert.equal(store.m.get("gn"), 13);
+});

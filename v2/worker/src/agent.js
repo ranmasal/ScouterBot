@@ -6,7 +6,8 @@
 import { retrieveChunks, INJECTION_RE, INSTRUCTIONS_REPLY } from "./chat.js";
 import { renderPage } from "./prompt.js";
 import { sanitizeCitations } from "./answer.js";
-import { checkAndConsume, validInstallId } from "./ratelimit.js";
+import { checkAndConsume, validInstallId, secondsToReset } from "./ratelimit.js";
+import { isAllocationError } from "./budget.js";
 import { hashIp } from "./http.js";
 import { neutralize } from "./sanitize.js";
 import { validateChatBody } from "./chat.js";
@@ -188,7 +189,9 @@ export async function handleAgent(deps, b, ip) {
   for (let n = 0; n < MAX_MODEL_CALLS; n++) {
     let out;
     try { out = await think(deps, messages, { final: n === MAX_MODEL_CALLS - 1 }); }
-    catch (e) { return { status: 502, body: { error: { code: "upstream", message: "The AI model did not answer. Please try again.", diag: { step: n, tools: added.filter((m) => m.tool_calls).flatMap((m) => m.tool_calls.map((c) => c.function.name)), trail: e.trail || [], contextChars: messages.reduce((a, m) => a + String(m.content || '').length, 0) } } } }; }
+    catch (e) {
+      if ((e.trail || []).some((t) => isAllocationError(t))) return { status: 429, body: { error: { code: "rate_limited", message: "ScouterBot's free daily AI allowance is used up. It resets at 00:00 UTC.", scope: "global", retryAfterSeconds: secondsToReset(now()) } } };
+      return { status: 502, body: { error: { code: "upstream", message: "The AI model did not answer. Please try again.", diag: { step: n, tools: added.filter((m) => m.tool_calls).flatMap((m) => m.tool_calls.map((c) => c.function.name)), trail: e.trail || [], contextChars: messages.reduce((a, m) => a + String(m.content || '').length, 0) } } } }; }
     if (!out.calls.length) {
       // Guardrail check: facts about Scouts (codes) with no unit data looked at for THIS question -> send it back once.
       const lastUser = messages.map((m) => m.role).lastIndexOf("user");
