@@ -195,7 +195,9 @@ async function interpretQuestion(text) {
 // the unit name stay here) and writes the answer; codes are turned back into names on this screen only. If the AI is
 // unavailable (daily limit, network), the local plan from the interpreter answers instead.
 async function answerTroop(text, intentOrRun, need = null) {
-  const run = typeof intentOrRun === 'function' ? intentOrRun : (model, meta) => answerAdvancement(intentOrRun, model, meta);
+  const run = typeof intentOrRun === 'function' ? intentOrRun
+    : intentOrRun ? (model, meta) => answerAdvancement(intentOrRun, model, meta)
+    : () => runPlan({ route: 'troop', op: 'unsupported', need: 'troop overview' }, null);
   // Show the question right away so the leader sees it was received, even while the OK prompt is up.
   addUser(text);
   $('input').value = '';

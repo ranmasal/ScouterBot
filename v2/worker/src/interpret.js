@@ -175,7 +175,7 @@ export async function handleInterpret(deps, b) {
     { role: "user", content: `TODAY ${today}\n${prev}Q: ${neutralize(b.message.trim())}` },
   ];
   try {
-    const { text } = await chat(deps.ai, { ...cfg, maxOutputTokens: 300, temperature: 0, chatModelFallback: "" }, messages);
+    const { text } = await chat(deps.ai, { ...cfg, maxOutputTokens: 300, temperature: 0, firstTokenMs: 8000, modelTimeoutMs: 12000 }, messages);
     const raw = extractJson(text);
     let plan = validatePlan(raw);
     // Safety net: the model knew it was a troop question but produced a plan we can't run. Answer honestly
