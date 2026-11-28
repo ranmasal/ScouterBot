@@ -19,7 +19,9 @@ The LLM decides what each question means (server `/api/interpret`, names replace
 ## What is sent / what never leaves the browser
 Sent to your backend (only): your question, the last 6 turns of chat history, a random install id (stored locally), and for page questions an **anonymized** page: title, text, up to 5 tables (60 rows each), a de-identified URL and locally computed counts (`facts`).
 
-Never leaves the browser: the alias map (memory only), the raw page, any Scoutbook credentials (none are requested). Nothing uses `chrome.storage.sync`. Stored locally: backend URL, install id, your "extra names" list.
+For troop questions (D32): the question with every roster name replaced by the Scout's code, the last 2 troop turns (codes only), and a digest of the Scoutbook Plus Advancements Export in which every Scout is a code (S1, S2...). The digest holds ranks, merit badges and awards with dates and status, requirements recorded, and locally computed totals. It never holds names, member IDs or the unit name. The AI's reply uses codes; the side panel turns them back into names.
+
+Never leaves the browser: the code-to-name map for troop answers, the alias map (memory only), the raw page, any Scoutbook credentials (none are requested). Nothing uses `chrome.storage.sync`. Stored locally: backend URL, install id, your "extra names" list.
 
 ### Privacy: what the pipeline does, and what it cannot promise
 **The pipeline reduces the chance that a name is sent. It cannot guarantee removal. You, the owner/leader, are the final check, and the Preview is how you do it.**

@@ -5,6 +5,7 @@ import { handleChat } from "./chat.js";
 import { embed } from "./ai.js";
 import { handleFeedback, feedbackSummary } from "./feedback.js";
 import { handleInterpret } from "./interpret.js";
+import { handleTroop } from "./troop.js";
 import { utcDay } from "./ratelimit.js";
 import { ingest, deleteSource } from "./ingest.js";
 import { jsonResponse, errorBody, corsHeaders, isAdmin, readJson, isAllowedOrigin, isJsonContentType } from "./http.js";
@@ -88,6 +89,17 @@ async function route(request, env, deps, url) {
       if (j.error) return reply(400, errorBody("bad_request", j.error));
       const r = await handleInterpret(deps, j.value);
       return reply(r.status, r.body);
+    }
+    if (pathname === "/api/troop" && method === "POST") {
+      if (!isAllowedOrigin(request.headers.get("origin"), deps.cfg.allowedExtensionIds) || !isJsonContentType(request.headers.get("content-type"))) {
+        return reply(403, errorBody("unauthorized", "Requests must come from the ScouterBot extension."));
+      }
+      if (!deps.ipSalt) return reply(503, errorBody("not_ready", "The service is not fully configured yet."));
+      const j = await readJson(request, 100_000);
+      if (j.error) return reply(400, errorBody("bad_request", j.error));
+      const r = await handleTroop(deps, j.value, request.headers.get("cf-connecting-ip") || "unknown");
+      const extra = r.status === 429 ? { "retry-after": String(r.body.error.retryAfterSeconds) } : {};
+      return reply(r.status, r.body, extra);
     }
     if (pathname === "/api/feedback" && method === "POST") {
       if (!isAllowedOrigin(request.headers.get("origin"), deps.cfg.allowedExtensionIds) || !isJsonContentType(request.headers.get("content-type"))) {

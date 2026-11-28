@@ -4,7 +4,7 @@
 import { utcDay, validInstallId } from "./ratelimit.js";
 
 export const FEEDBACK_DAILY_CAP = 50;
-const MODES = new Set(["policy", "program_ideas", "page"]);
+const MODES = new Set(["policy", "program_ideas", "page", "troop"]);
 
 export function validateFeedback(b) {
   if (!b || typeof b !== "object" || Array.isArray(b)) return { error: "body must be a JSON object" };

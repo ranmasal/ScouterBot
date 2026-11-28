@@ -1,4 +1,5 @@
-import { chat, health, feedback, interpret, normalizeBackendUrl, ApiError } from './api.js';
+import { chat, health, feedback, interpret, troop, normalizeBackendUrl, ApiError } from './api.js';
+import { buildDigest, maskForTroop, restoreCodes } from './advancement/digest.js';
 import { runPlan } from './advancement/engine.js';
 import { maskForInterpret, restorePlan } from './advancement/mask.js';
 import { renderPreview } from './preview.js';
@@ -11,7 +12,7 @@ import { pullAdvancementExport, PullError } from './advancement/pull.js';
 import { buildPagePayload, createChatContext, resetContext, beginPageRead, checkTypedMessage, finalizeMessage, addSessionNames, scanBody, buildRedactedBody } from './privacy/index.js';
 
 const $ = (id) => document.getElementById(id);
-const state = { cfg: null, ctx: createChatContext(), busy: false, remaining: null, troopOk: false, adv: null, lastAsk: null };
+const state = { cfg: null, ctx: createChatContext(), busy: false, remaining: null, troopOk: false, adv: null, lastAsk: null, troopHist: [] };
 const ADV_TTL_MS = 30 * 60 * 1000; // troop data is reused for 30 minutes, in memory only
 const allExtra = () => [...state.cfg.extraNames, ...state.ctx.sessionNames];
 const SITES = /^https:\/\/(advancements|scoutbook|www|my)\.scouting\.org\//;
@@ -167,7 +168,9 @@ function askTroopConsent() {
 async function troopData(fresh) {
   if (!fresh && state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS) return state.adv;
   const r = await pullAdvancementExport((m) => setBusy(true, m));
-  state.adv = { model: buildModel(r.csv), unit: r.unit, pulledAt: r.pulledAt };
+  const model = buildModel(r.csv);
+  state.adv = { model, unit: r.unit, pulledAt: r.pulledAt, dg: buildDigest(model, { unit: r.unit, pulledAt: r.pulledAt }) };
+  state.troopHist = []; // codes may shift with a new export, so earlier troop turns are dropped
   return state.adv;
 }
 
@@ -182,24 +185,42 @@ async function interpretQuestion(text) {
   // Remember this turn (masked question + masked plan; no names) so the next question can be a follow-up.
   state.lastAsk = { question: masked, plan };
   // Understood as a troop question we can't answer yet: no need to open Scoutbook. The need stays name-masked when logged.
-  if (plan.route === 'troop' && plan.op === 'unsupported') return { kind: 'unsupported', need: plan.need, reply: runPlan(restorePlan(plan, restore), null) };
+  if (plan.route === 'troop' && plan.op === 'unsupported') return { kind: 'troop', run: () => runPlan(restorePlan(plan, restore), null), need: plan.need };
   if (plan.route === 'troop') { const p = restorePlan(plan, restore); return { kind: 'troop', run: (model, meta) => runPlan(p, model, meta) }; }
   if (plan.route === 'clarify') return { kind: 'clarify', question: restore(plan.question) };
   return { kind: plan.route };
 }
 
-async function answerTroop(text, intentOrRun) {
+// D32: the AI reasons over an anonymized digest of the troop's records (Scouts are codes like S12; names, member IDs and
+// the unit name stay here) and writes the answer; codes are turned back into names on this screen only. If the AI is
+// unavailable (daily limit, network), the local plan from the interpreter answers instead.
+async function answerTroop(text, intentOrRun, need = null) {
   const run = typeof intentOrRun === 'function' ? intentOrRun : (model, meta) => answerAdvancement(intentOrRun, model, meta);
   // Show the question right away so the leader sees it was received, even while the OK prompt is up.
   addUser(text);
   $('input').value = '';
   setBusy(false);
   if (!(await askTroopConsent())) { addBot('OK, I did not open Scoutbook Plus. Ask again when you want me to pull the report.', [], 'troop'); return; }
-  setBusy(true, state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS ? 'Counting…' : 'Getting your troop’s advancement from Scoutbook Plus…');
+  setBusy(true, state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS ? 'Reading your troop’s records…' : 'Getting your troop’s advancement from Scoutbook Plus…');
   const fresh = /\b(refresh|re-?pull|latest|up[\s-]?to[\s-]?date|again)\b/i.test(text);
   const adv = await troopData(fresh);
-  const a = run(adv.model, { unit: adv.unit, pulledAt: adv.pulledAt });
-  addBot(typeof a === 'string' ? a : a.notFound, [], 'troop');
+  const local = () => { const a = run(adv.model, { unit: adv.unit, pulledAt: adv.pulledAt }); return typeof a === 'string' ? a : a.notFound; };
+  setBusy(true, 'Thinking about your troop’s records…');
+  const { masked } = maskForTroop(text, adv.model, adv.dg.codeOf);
+  let reply;
+  try {
+    const data = await troop(state.cfg.backendUrl, { installId: state.cfg.installId, question: masked, digest: adv.dg.digest, history: state.troopHist });
+    reply = String(data.reply || '');
+    state.troopHist = [...state.troopHist, { role: 'user', content: masked }, { role: 'assistant', content: reply }].slice(-4);
+    if (typeof data.remainingToday === 'number') setRemaining(data.remainingToday);
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'rate_limited') setRemaining(0);
+    if (need) feedback(state.cfg.backendUrl, { installId: state.cfg.installId, verdict: 'unsupported', mode: 'troop', sections: [need] }).catch(() => {});
+    addBot(local() + '\n\n_(The AI was not available, so this answer came from ScouterBot’s built-in troop reports.)_', [], 'troop');
+    return;
+  }
+  const note = `\n\n_From Scoutbook Plus data pulled ${adv.pulledAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Names were replaced with codes before the AI saw the records.${adv.dg.truncated ? ' Your roster was too large to send in full; totals cover everyone.' : ''}_`;
+  addFeedback(addBot(restoreCodes(reply, adv.dg.nameOf) + note, [], 'troop'), 'troop', []);
 }
 
 // Right/wrong buttons under server answers. Only the verdict, mode and cited section titles are sent.
@@ -235,13 +256,7 @@ async function send(text) {
     const llm = await interpretQuestion(text);
     let mode;
     if (llm) {
-      if (llm.kind === 'troop') return await answerTroop(text, llm.run);
-      if (llm.kind === 'unsupported') {
-        addUser(text); $('input').value = '';
-        addBot(llm.reply, [], 'troop');
-        feedback(state.cfg.backendUrl, { installId: state.cfg.installId, verdict: 'unsupported', mode: 'policy', sections: [llm.need] }).catch(() => {});
-        return;
-      }
+      if (llm.kind === 'troop') return await answerTroop(text, llm.run, llm.need || null);
       if (llm.kind === 'clarify') { addUser(text); $('input').value = ''; addBot(llm.question, [], 'troop'); return; }
       mode = llm.kind === 'page' ? 'page' : llm.kind === 'ideas' ? 'program_ideas' : 'policy';
     } else {
@@ -299,6 +314,7 @@ async function send(text) {
 function newChat() {
   resetContext(state.ctx); // alias map, history and session names are dropped together
   state.lastAsk = null;
+  state.troopHist = [];
   $('log').textContent = '';
   showError(''); showNotice('');
 }

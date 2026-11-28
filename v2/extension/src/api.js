@@ -102,3 +102,6 @@ export const feedback = (baseUrl, { installId, verdict, mode, sections }, opts =
 // `previous` = { question, plan } of the last turn (also name-masked) so follow-ups like "the least popular one?" work.
 export const interpret = (baseUrl, { installId, message, previous }, opts = {}) =>
   request(baseUrl, '/api/interpret', { method: 'POST', body: { installId, message, ...(previous ? { previous } : {}) }, timeoutMs: 20000, ...opts });
+/** D32: the AI reasons over the troop's ANONYMIZED digest (codes S1, S2...; built by advancement/digest.js). */
+export const troop = (baseUrl, { installId, question, digest, history }, opts = {}) =>
+  request(baseUrl, '/api/troop', { method: 'POST', body: { installId, question, digest, history: history || [] }, timeoutMs: 110000, ...opts });

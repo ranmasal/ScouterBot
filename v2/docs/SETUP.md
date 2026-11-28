@@ -78,7 +78,7 @@ Keeping it current: the Worker re-checks every page it cites in the background (
 2. Turn on **Developer mode** (top right).
 3. Click **Load unpacked** and pick the folder `...\ScouterBot\v2\extension`.
 4. Click the ScouterBot icon in the toolbar. The side panel opens, already connected to the shared ScouterBot server (no address to type).
-5. To answer troop questions ("Who still needs Tenderfoot 5a?"), be logged in to Scoutbook Plus in the same Chrome and just ask. There is no mode to pick: ScouterBot works out whether a question is about policy, program ideas, the page you have open, or your troop. The first time, ScouterBot asks before it opens Scoutbook Plus Reports in a background tab and reads the Advancements Export. Names are counted on your computer and never sent to the server.
+5. To answer troop questions ("Who still needs Tenderfoot 5a?"), be logged in to Scoutbook Plus in the same Chrome and just ask. There is no mode to pick: ScouterBot works out whether a question is about policy, program ideas, the page you have open, or your troop. The first time, ScouterBot asks before it opens Scoutbook Plus Reports in a background tab and reads the Advancements Export. Each Scout's name is replaced by a code (S1, S2...) before the records go to the server's AI, and the codes are turned back into names only in your side panel. Each troop answer counts as one chat against the daily limit.
 
 ## Part 4 — Check it answers correctly
 ```

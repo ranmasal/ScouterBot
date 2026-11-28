@@ -35,7 +35,7 @@
     <div id="log" class="log" role="log" aria-live="polite" aria-label="Conversation"></div>
     <div id="thinking" class="thinking" hidden role="status"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span> <span id="thinking-t">Thinking…</span></div>
     <div id="consent" class="warn" role="alertdialog" aria-labelledby="consent-t" hidden>
-      <p id="consent-t">To answer this, ScouterBot will open Scoutbook Plus Reports in a background tab, click <strong>Advancements Export</strong> for the unit you are viewing, and read the file here. It only reads: nothing in Scoutbook is changed, no file is saved, and your Scouts' names are counted on this computer only and never sent to the ScouterBot server.</p>
+      <p id="consent-t">To answer this, ScouterBot will open Scoutbook Plus Reports in a background tab, click <strong>Advancements Export</strong> for the unit you are viewing, and read the file here. It only reads: nothing in Scoutbook is changed, no file is saved, and your Scouts' names never leave this computer: each Scout is replaced by a code (S1, S2...) before the records go to the ScouterBot AI to work out the answer, and the codes are turned back into names only on your screen.</p>
       <div class="row">
         <button type="button" id="consent-yes" class="primary">OK, pull the report</button>
         <button type="button" id="consent-no">Cancel</button>
@@ -52,7 +52,7 @@
     </div>
     <div id="error" class="error" role="alert" hidden></div>
     <form id="form-chat" class="composer">
-      <p id="typed-note" class="fine typed-note">Ask about policy, program ideas, the Scoutbook page you have open, or your troop's advancement. ScouterBot works out which. <strong>Questions about your own Scouts</strong> ("What does Alex still need?") are answered on this computer, so names are fine there. Everything else goes to the ScouterBot server, so leave Scouts' and parents' names out (ScouterBot warns you if it spots one).</p>
+      <p id="typed-note" class="fine typed-note">Ask about policy, program ideas, the Scoutbook page you have open, or your troop's advancement. ScouterBot works out which. <strong>Questions about your own Scouts</strong> ("What does Alex still need?") are fine with names: ScouterBot swaps every Scout's name for a code before anything is sent. Everything else goes to the ScouterBot server, so leave Scouts' and parents' names out (ScouterBot warns you if it spots one).</p>
       <div class="row">
         <textarea id="input" rows="2" maxlength="2000" placeholder="e.g. Who still needs Tenderfoot 5a?  ·  What are the 8 points of Safe Swim Defense?" aria-label="Your question"></textarea>
         <button type="submit" id="btn-send" class="primary">Send</button>
