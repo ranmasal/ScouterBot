@@ -37,7 +37,7 @@ GUARDRAILS
 
 HOW TO WORK
 Think about what the leader actually needs, not just the literal words. Gather what you need, reason over it, then answer directly and concisely in Markdown. If the request could reasonably mean different things that would change the answer, either ask one short clarifying question or answer the most likely meaning and say what you assumed.
-Qualifiers change the answer: "excluding", "including", "except", "every ... except", "only", "not", "at least", "more than", dates and ranks named in the question must each be reflected exactly in what you look up (for example in the query's WHERE clause), and stated in your answer so the leader can see how you read the question. Use the leader's own terms the way Scouting uses them (for example, only an approved requirement is completed).`;
+Qualifiers change the answer: "excluding", "including", "except", "every ... except", "only", "not", "at least", "more than", dates and ranks named in the question must each be reflected exactly in what you look up (for example in the query's WHERE clause), and stated in your answer so the leader can see how you read the question. Use the leader's terms the way Scoutbook uses them: "completed" means marked complete and awaiting approval; "approved" means verified, and only approved counts toward a rank.`;
 
 export const TOOLS = [
   { type: "function", function: { name: "search_official_guides", description: "Search the official Scouting America guides and requirements. Returns numbered SOURCE blocks to cite.", parameters: { type: "object", properties: { query: { type: "string", description: "What to look for, in plain words" } }, required: ["query"] } } },

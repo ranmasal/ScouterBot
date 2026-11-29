@@ -51,7 +51,7 @@ test('rank_progress: official requirements of ranks not yet held, with status; q
   ].join('\n'));
   assert.match(lib.query("SELECT COUNT(*) FROM rank_progress WHERE rank = 'Scout'"), /\n0\n/); // held: no rows
   assert.match(lib.query("SELECT status FROM rank_progress WHERE rank = 'Tenderfoot' AND requirement = '1a'"), /\napproved$/);
-  assert.match(lib.query("SELECT status FROM rank_progress WHERE rank = 'Tenderfoot' AND requirement = '1b'"), /\nawaiting approval$/);
+  assert.match(lib.query("SELECT status FROM rank_progress WHERE rank = 'Tenderfoot' AND requirement = '1b'"), /\ncompleted$/);
   assert.match(lib.query("SELECT COUNT(*) FROM rank_progress WHERE rank = 'Tenderfoot' AND final_step = 1"), /\n2$/);
   assert.match(lib.query("SELECT GROUP_CONCAT(requirement, '; ') FROM rank_progress WHERE rank = 'Tenderfoot' AND final_step = 1"), /10; 11/);
   assert.match(lib.query('SELECT 1; DROP TABLE scouts'), /Only one read-only/);
