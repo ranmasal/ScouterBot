@@ -88,7 +88,8 @@ test('rank_readiness: conference vs board readiness from approved requirements o
   const SQL = await mod.exports({ wasmBinary: readFileSync(file('sql-wasm.wasm')) });
   const lib = createLibrary(SQL);
   const rows = [H, '1,Alex,Avery,Rank,Scout Rank,,01/02/2025,True,True'];
-  for (const n of ['1a', '1b', '1c', '2', '3a', '3b', '3c', '3d', '4a', '4b', '4c', '5', '6a', '6b', '6c', '7', '8', '9']) rows.push(`1,Alex,Avery,Tenderfoot Rank Requirements,${n},2022,03/01/2025,True,False`);
+  const { RANK_REQS } = await import('../src/advancement/rank-reqs.js');
+  for (const n of RANK_REQS['Tenderfoot Rank Requirements'].reqs.filter((q) => !/conference|board/i.test(q.short)).map((q) => q.n)) rows.push(`1,Alex,Avery,Tenderfoot Rank Requirements,${n},2022,03/01/2025,True,False`);
   lib.loadAdvancements(rows.join('\n'));
   const r = lib.query("SELECT open_before_final, conference, board, is_next_rank FROM rank_readiness WHERE scout = 'S1' AND rank = 'Tenderfoot'");
   assert.match(r, /\n0\tnot recorded\tnot recorded\t1$/, r);
