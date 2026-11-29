@@ -2,6 +2,8 @@
 
 **2026-11-29 update:** D38-D39 added rank_progress, rank_readiness and item_progress to the session library, Scoutbook status terms (completed = awaiting approval), counselor vs leader approval, and the Eagle council process. Verified live: ready for conference, completed requirements awaiting approval, counselor-approved badges, Eagle-required not started, Eagle board approval. Latest commit: see `git log`.
 
+Later on 2026-11-29: D40 self-checking (two independent queries compared by code, Llama escalation on disagreement), next_step and pct_ columns in rank_readiness, numbers-must-come-from-lookups check. Re-test pending (budget): "Do we have any Scouts that have all requirements for their rank approved and are waiting for a Scoutmasters Conference?" (expect S1), "Eagle-required not started except our Eagle" (expect 295 rows, 25 Scouts), ready for board (S3), completed rank requirements awaiting approval, counselor-approved badges (S5 Cooking, S6 Swimming). Measure neurons per question before more building.
+
 (Original 2026-11-28 notes follow.)
 
 Paused on purpose: Cloudflare's free Workers AI allowance (10,000 neurons/day) ran out at about 05:00 UTC on
