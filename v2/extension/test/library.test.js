@@ -56,3 +56,27 @@ test('rank_progress: official requirements of ranks not yet held, with status; q
   assert.match(lib.query("SELECT GROUP_CONCAT(requirement, '; ') FROM rank_progress WHERE rank = 'Tenderfoot' AND final_step = 1"), /10; 11/);
   assert.match(lib.query('SELECT 1; DROP TABLE scouts'), /Only one read-only/);
 });
+
+test('item_progress: Scoutbook statuses per Scout for every badge and award; counselor approval kept', { skip: !existsSync(vendor) }, async () => {
+  const file = (n) => new URL('../vendor/sqljs/' + n, import.meta.url);
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', '__dirname', readFileSync(file('sql-wasm.js'), 'utf8'))(mod, mod.exports, req, '.');
+  const SQL = await mod.exports({ wasmBinary: readFileSync(file('sql-wasm.wasm')) });
+  const lib = createLibrary(SQL);
+  const HC = 'BSA Member ID,First Name,Last Name,Advancement Type,Advancement,Version,Date Completed,Approved,Awarded,Counselor Approved Date,Leader Approved Date';
+  lib.loadAdvancements([HC,
+    '1,Alex,Avery,Merit Badges,Cooking MB,,03/04/2026,False,False,03/05/2026,',
+    '1,Alex,Avery,Camping Merit Badge Requirements,1a,2024,03/01/2026,True,False,,03/02/2026',
+    "1,Alex,Avery,Awards,Totin' Chip (2024),,05/06/2026,True,True,,05/07/2026",
+    '2,Blake,Brown,Rank,Scout Rank,,01/02/2025,True,True,,01/02/2025',
+  ].join('\n'));
+  const st = (scout, item) => lib.query(`SELECT status FROM item_progress WHERE scout = '${scout}' AND item = '${item}'`).split('\n')[2];
+  assert.equal(st('S1', 'Cooking'), 'counselor approved');
+  assert.equal(st('S1', 'Camping'), 'started');
+  assert.equal(st('S1', "Totin'' Chip"), 'approved');
+  assert.equal(st('S1', 'Swimming'), 'not started');
+  assert.equal(st('S2', 'Scout'), 'approved');
+  assert.match(lib.query("SELECT counselor_approved_date FROM earned WHERE item = 'Cooking'"), /2026-03-05/);
+  assert.match(lib.query("SELECT eagle_required FROM item_progress WHERE scout = 'S1' AND item = 'Camping'"), /\n1$/);
+  assert.match(lib.query("SELECT COUNT(*) FROM (SELECT scout, item FROM item_progress GROUP BY 1, 2 HAVING COUNT(*) > 1)"), /\n0\n/);
+});
