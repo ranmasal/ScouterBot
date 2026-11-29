@@ -133,3 +133,23 @@ test("a self-check that disagrees escalates the question to the stronger model",
   assert.equal(models[0], "strong-model");
   assert.ok(!d.seen[0].messages.some((m) => m.role === "tool")); // plain-turn history for the stronger model
 });
+
+test("a failed query is retried by the main model; only working queries that disagree escalate", async () => {
+  const models = [];
+  const d = deps([say("Let me fix that."), say("done")]);
+  const run = d.ai.run;
+  d.ai.run = async (model, input) => { models.push(model); return run(model, input); };
+  d.cfg.strongModel = "strong-model";
+  const convo = [{ role: "user", content: "How many Scouts?" },
+    { role: "assistant", content: "", tool_calls: [{ id: "k1", type: "function", function: { name: "query_unit_data_checked", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "k1", name: "query_unit_data_checked", content: "CHECK: DISAGREE (a query failed (SQL error: no such column))\nQUERY A RESULT:\nSQL error" }];
+  await handleAgent(d, body(convo), "ip");
+  assert.equal(models[0], "m");
+});
+
+test("'I will run another query' without a tool call is sent back once", async () => {
+  const d = deps([say("To give a concise list I'll run another query."), say("Here is the list.")]);
+  const r = await handleAgent(d, body([{ role: "user", content: "List them" }]), "ip");
+  assert.equal(r.body.reply, "Here is the list.");
+  assert.ok(r.body.added.some((m) => m.role === "user" && /did not call a tool/.test(m.content)));
+});

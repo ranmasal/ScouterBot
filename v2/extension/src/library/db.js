@@ -214,7 +214,7 @@ export function createLibrary(SQL) {
       return t;
     },
     /** Read-only query -> text table for the agent (codes only). */
-    query(sql) {
+    query(sql, { maxRows = MAX_ROWS, maxChars = 12000 } = {}) {
       const q = String(sql || '').trim().replace(/;\s*$/, '');
       if (!q) return 'Give a SQL SELECT query.';
       // Checks run on the query with quoted text removed, so '; ' separators or LIKE '%Create%' are fine.
@@ -226,11 +226,11 @@ export function createLibrary(SQL) {
       if (!res.length) return '0 rows.' + recheck;
       if (res[0].values.length === 1 && res[0].values[0].length === 1 && res[0].values[0][0] === 0) return `1 row(s)\n${res[0].columns[0]}\n0${recheck}`;
       const { columns, values } = res[0];
-      const shown = values.slice(0, MAX_ROWS);
+      const shown = values.slice(0, maxRows);
       const lines = [columns.join('\t'), ...shown.map((r) => r.map((v) => (v === null ? '' : String(v))).join('\t'))];
       let out = lines.join('\n');
-      if (out.length > 12000) out = out.slice(0, 12000) + '\n(cut short: narrow the query or aggregate)';
-      if (values.length > MAX_ROWS) out += `\n(${values.length - MAX_ROWS} more rows not shown: aggregate or add LIMIT)`;
+      if (out.length > maxChars) out = out.slice(0, maxChars) + '\n(cut short: narrow the query or aggregate)';
+      if (values.length > maxRows) out += `\n(${values.length - maxRows} more rows not shown: aggregate, e.g. GROUP_CONCAT per Scout, or add LIMIT)`;
       if (values.length > 25) out += '\n(Many rows: for any count, total or ranking, run a COUNT / GROUP BY query instead of counting these rows yourself.)';
       return `${values.length} row(s)\n${out}`;
     },
@@ -266,18 +266,27 @@ export function checkAgreement(a, b) {
     return v === n ? { agree: true, why: `count ${v} matches the ${n} listed` } : { agree: false, why: `count ${v} but ${n} listed` };
   }
   const ca = codes(A), cb = codes(B);
+  const norm = (R) => R.rows.map((r) => r.join('|')).sort().join('\n');
+  const width = (R) => (R.rows[0] ? R.rows[0].length : 0);
+  // Same shape: every row must match (same Scouts with different badges is a disagreement).
+  if ((ca.size || cb.size) && width(A) === width(B)) {
+    return A.count === B.count && norm(A) === norm(B) ? { agree: true, why: `same ${A.count} rows` } : { agree: false, why: `A has ${A.count} rows, B has ${B.count}, contents differ` };
+  }
   if (ca.size || cb.size) {
     const onlyA = [...ca].filter((c) => !cb.has(c)), onlyB = [...cb].filter((c) => !ca.has(c));
     return !onlyA.length && !onlyB.length ? { agree: true, why: `both list the same ${ca.size} Scouts` }
       : { agree: false, why: `only in A: ${onlyA.join(', ') || 'none'}; only in B: ${onlyB.join(', ') || 'none'}` };
   }
-  const norm = (R) => R.rows.map((r) => r.join('|')).sort().join('\n');
   return A.count === B.count && norm(A) === norm(B) ? { agree: true, why: `same ${A.count} rows` } : { agree: false, why: `A has ${A.count} rows, B has ${B.count}, contents differ` };
 }
 
 /** Runs both queries of a checked lookup and reports them with the agreement verdict (text for the agent). */
+export const CHECKED_SHOW_ROWS = 60;
 export function checkedLookup(lib, args) {
-  const a = lib.query(String(args.sql_a || '')), b = lib.query(String(args.sql_b || ''));
-  const v = checkAgreement(a, b);
-  return `CHECK: ${v.agree ? 'AGREE' : 'DISAGREE'} (${v.why})\nQUERY A RESULT:\n${a}\nQUERY B RESULT:\n${b}`;
+  // Compare the FULL results; show the agent at most CHECKED_SHOW_ROWS rows of each (keeps the conversation small).
+  const full = { maxRows: 100000, maxChars: 10_000_000 }, shown = { maxRows: CHECKED_SHOW_ROWS, maxChars: 6000 };
+  const v = checkAgreement(lib.query(String(args.sql_a || ''), full), lib.query(String(args.sql_b || ''), full));
+  const a = lib.query(String(args.sql_a || ''), shown);
+  if (v.agree) return `CHECK: AGREE (${v.why})\nRESULT (query A; query B matched):\n${a}`;
+  return `CHECK: DISAGREE (${v.why})\nQUERY A RESULT:\n${a}\nQUERY B RESULT:\n${lib.query(String(args.sql_b || ''), shown)}`;
 }

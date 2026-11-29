@@ -195,14 +195,17 @@ export async function handleAgent(deps, b, ip) {
   // Lookups already made in this question (from the client's conversation too): an identical repeat is not re-run.
   const done = new Set(convo.filter((m) => m.role === "assistant" && m.tool_calls).flatMap((m) => m.tool_calls.map((c) => `${c.function.name}|${String(c.function.arguments).toLowerCase().replace(/\s+/g, " ")}`)));
 
-  let nudged = false, nudgedPolicy = false, nudgedEmpty = false, nudgedNumbers = false;
+  let nudged = false, nudgedPolicy = false, nudgedEmpty = false, nudgedNumbers = false, nudgedPromise = false;
   for (let n = 0; n < MAX_MODEL_CALLS; n++) {
     let out;
     // The current question starts at the leader's last message (ScouterBot's own check notes are not the leader).
     const qStart = messages.reduce((at, m, i) => (m.role === "user" && !String(m.content).startsWith("(ScouterBot") ? i : at), 0);
     const checks = messages.slice(qStart).filter((m) => m.role === "tool" && m.name === "query_unit_data_checked");
     const lastCheck = checks.length ? checks[checks.length - 1].content : "";
-    const strong = /^CHECK: DISAGREE/.test(lastCheck); // D40: self-check failed -> stronger model for this question
+    // D40: two WORKING queries that disagree -> stronger model for this question. A query that merely failed (SQL error)
+    // is retried by the main model first; it escalates only if errors repeat.
+    const failedCheck = (c) => /^CHECK: DISAGREE \(a query failed/.test(c);
+    const strong = (/^CHECK: DISAGREE/.test(lastCheck) && !failedCheck(lastCheck)) || checks.filter((m) => failedCheck(m.content)).length >= 2;
     try { out = await think(deps, messages, { final: n === MAX_MODEL_CALLS - 1, strong }); }
     catch (e) {
       if ((e.trail || []).some((t) => isAllocationError(t))) return { status: 429, body: { error: { code: "rate_limited", message: "ScouterBot's free daily AI allowance is used up. It resets at 00:00 UTC.", scope: "global", retryAfterSeconds: secondsToReset(now()) } } };
@@ -217,6 +220,13 @@ export async function handleAgent(deps, b, ip) {
       if (!anyTool && !nudgedPolicy && out.text.length > 300 && n < MAX_MODEL_CALLS - 2) {
         nudgedPolicy = true;
         const nudge = { role: "user", content: "(ScouterBot check: you answered without looking anything up. Any Scouting America rule, policy or requirement in the answer must come from search_official_guides or get_official_requirements, with citations. Look it up first; label anything that is not from a tool as general knowledge.)" };
+        messages.push(nudge); added.push(nudge);
+        continue;
+      }
+      // Guardrail check: "I'll run another query" without calling a tool is not an answer -> send it back once.
+      if (!nudgedPromise && /\b(?:I(?:'|’)ll|I will|let me|I am going to|I(?:'|’)m going to)\s+(?:now\s+)?(?:run|query|check|look|pull|search|fetch)\b/i.test(out.text) && n < MAX_MODEL_CALLS - 2) {
+        nudgedPromise = true;
+        const nudge = { role: "user", content: "(ScouterBot check: you said you would look something up but did not call a tool. Do it now, or give the leader the complete answer from what you already have.)" };
         messages.push(nudge); added.push(nudge);
         continue;
       }
