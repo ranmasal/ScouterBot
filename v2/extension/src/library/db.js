@@ -3,7 +3,8 @@
 // Tables hold Scout CODES only (S1, S2...); names stay in the code->name map, which never leaves the browser.
 // Pure module: the SQL.js constructor is passed in, so the same code runs in the extension and in Node tests.
 import { parseCsv } from '../advancement/csv.js';
-import { buildModel, SB_RANKS, normReq } from '../advancement/model.js';
+import { buildModel, SB_RANKS, normReq, FINAL_STEP } from '../advancement/model.js';
+import { RANK_REQS } from '../advancement/rank-reqs.js';
 import { AWARD_PROGRAMS } from './award-programs.js';
 
 const CUB_RANKS = ['Lion Rank', 'Tiger Rank', 'Bobcat Rank', 'Wolf Rank', 'Bear Rank', 'Webelos Rank', 'Arrow of Light Rank'];
@@ -43,6 +44,10 @@ earned(scout TEXT, program TEXT -- 'Scouts BSA' | 'Cub Scouts' | 'Any program' |
   awarded_date TEXT)   -- one row per rank, merit badge or award a Scout has completed
 requirements(scout TEXT, program TEXT, category TEXT, item TEXT, requirement TEXT -- number like '5a' or the requirement text, version TEXT, date_completed TEXT,
   status TEXT -- 'recorded' | 'needs approval')   -- one row per requirement a Scout has recorded; the item itself may or may not be in earned
+rank_progress(scout TEXT, rank TEXT -- a Scouts BSA rank ABOVE the Scout's current rank, rank_order INT -- 0 Scout .. 6 Eagle (next rank = current_rank_order + 1),
+  version TEXT -- current official requirements version, requirement TEXT -- official number like '5a', description TEXT -- short official name,
+  final_step INT -- 1 for the Scoutmaster conference and the board of review, status TEXT -- 'recorded' | 'needs approval' | 'not recorded')
+  -- every official requirement of every rank a Scout does not hold yet, with that Scout's status on it (ranks already held have no rows)
 Link tables by scout: e.g. what Scouts who are currently Life have earned = earned e JOIN scouts s ON s.scout = e.scout WHERE s.current_rank = 'Life'.`;
 
 /** Advancements Export CSV -> rows for the scouts, earned and requirements tables, plus the code maps. */
@@ -66,7 +71,22 @@ export function advancementTables(csvText) {
     else earned.push([code, c.program, c.category, c.item, version, date, !ap ? 'needs approval' : aw ? 'presented' : 'to present', cad >= 0 ? isoOf(r[cad]) : null]);
   }
   const scouts = model.scouts.map((s) => [codeOf.get(s), s.rankIndex >= 0 ? SB_RANKS[s.rankIndex].label : null, s.rankIndex]);
-  return { scouts, earned, reqs, codeOf, nameOf, model };
+  // Official requirements of every rank above each Scout's current rank, with the Scout's status on each (exact
+  // match on the requirement number, as Scoutbook records them).
+  const progress = [];
+  for (const s of model.scouts) {
+    for (let idx = s.rankIndex + 1; idx < SB_RANKS.length; idx++) {
+      const R = SB_RANKS[idx];
+      const def = RANK_REQS[R.reqType];
+      if (!def) continue;
+      const rec = new Map(s.items.filter((i) => i.type === R.reqType).map((i) => [i.req, i]));
+      for (const q of def.reqs) {
+        const it = rec.get(q.n);
+        progress.push([codeOf.get(s), R.label, idx, def.version, q.n, q.short, FINAL_STEP.test(q.short) ? 1 : 0, !it ? 'not recorded' : it.approved ? 'recorded' : 'needs approval']);
+      }
+    }
+  }
+  return { scouts, earned, reqs, progress, codeOf, nameOf, model };
 }
 
 const READ_ONLY = /^\s*(?:with|select)\b/i;
@@ -78,7 +98,8 @@ export function createLibrary(SQL) {
   const db = new SQL.Database();
   db.run(`CREATE TABLE scouts (scout TEXT PRIMARY KEY, current_rank TEXT, current_rank_order INT);
           CREATE TABLE earned (scout TEXT, program TEXT, category TEXT, item TEXT, version TEXT, date_completed TEXT, status TEXT, awarded_date TEXT);
-          CREATE TABLE requirements (scout TEXT, program TEXT, category TEXT, item TEXT, requirement TEXT, version TEXT, date_completed TEXT, status TEXT);`);
+          CREATE TABLE requirements (scout TEXT, program TEXT, category TEXT, item TEXT, requirement TEXT, version TEXT, date_completed TEXT, status TEXT);
+          CREATE TABLE rank_progress (scout TEXT, rank TEXT, rank_order INT, version TEXT, requirement TEXT, description TEXT, final_step INT, status TEXT);`);
   const loaded = new Map(); // report -> { at: Date, rows }
   const insert = (table, rows, n) => {
     const st = db.prepare(`INSERT INTO ${table} VALUES (${Array(n).fill('?').join(',')})`);
@@ -88,8 +109,8 @@ export function createLibrary(SQL) {
     loaded,
     loadAdvancements(csvText, pulledAt = new Date()) {
       const t = advancementTables(csvText);
-      db.run('DELETE FROM scouts; DELETE FROM earned; DELETE FROM requirements;');
-      insert('scouts', t.scouts, 3); insert('earned', t.earned, 8); insert('requirements', t.reqs, 8);
+      db.run('DELETE FROM scouts; DELETE FROM earned; DELETE FROM requirements; DELETE FROM rank_progress;');
+      insert('scouts', t.scouts, 3); insert('earned', t.earned, 8); insert('requirements', t.reqs, 8); insert('rank_progress', t.progress, 8);
       loaded.set('advancements', { at: pulledAt, rows: t.earned.length + t.reqs.length });
       return t;
     },
@@ -97,7 +118,9 @@ export function createLibrary(SQL) {
     query(sql) {
       const q = String(sql || '').trim().replace(/;\s*$/, '');
       if (!q) return 'Give a SQL SELECT query.';
-      if (!READ_ONLY.test(q) || FORBIDDEN.test(q) || q.includes(';')) return 'Only one read-only SELECT (or WITH ... SELECT) query is allowed.';
+      // Checks run on the query with quoted text removed, so '; ' separators or LIKE '%Create%' are fine.
+      const bare = q.replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, '""');
+      if (!READ_ONLY.test(bare) || FORBIDDEN.test(bare) || bare.includes(';')) return 'Only one read-only SELECT (or WITH ... SELECT) query is allowed.';
       let res;
       try { res = db.exec(q); } catch (e) { return `SQL error: ${String(e.message || e).slice(0, 200)}. Check the table and column names in the schema and try again.`; }
       const recheck = '\n(An empty or zero result often means the query is wrong: re-check the joins and filters before concluding there is nothing.)';

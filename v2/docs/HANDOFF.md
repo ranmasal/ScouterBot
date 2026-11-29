@@ -69,10 +69,7 @@ Paused on purpose: Cloudflare's free Workers AI allowance (10,000 neurons/day) r
 1. **Not yet tested in Chrome** since the session library and the "I'm"/Totin' Chip fixes. First test after the
    reset: reload the extension, ask the leader's Totin' Chip question ("Who hasn't earned their Totin' Chip?").
    If the agent fails, the side panel now shows why.
-2. **"What's left" across many Scouts (e.g. "closest to Eagle and what exactly is left") fails.** The model must
-   combine official lists with records itself and loses track. Likely fix (data, not template): load official
-   requirement lists into the session library as a table (`official_requirements(item, number, text)`), sent from
-   the Worker, so "what is left" is one `EXCEPT`/`NOT EXISTS` query.
+2. **"What's left" for ranks: fixed 2026-11-29 (D38)** with the rank_progress table; not yet tested through the live agent. Merit badges and awards still need the same treatment (official lists from the index into the library).
 3. **Name masking over-replaces** capitalised words not in its ~6,500-word list (Camp Bowman, Lake Erie, Pittsburgh,
    Leatherman become "Person 1"). The agent path also skipped the "Check for names" prompt. Proposed (leader has not
    decided yet): exact roster names + clear name patterns (Mr./Mrs., "named", first-name list) are replaced; other
