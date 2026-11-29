@@ -28,18 +28,18 @@ test("agent: runs the guide search itself and cites only real sources", async ()
   assert.equal(r.status, 200);
   assert.match(r.body.reply, /\[1\]/); assert.ok(!r.body.reply.includes("[7]"));
   assert.equal(r.body.sources.length, 1); assert.equal(r.body.sources[0].url, "https://example.org/gss");
-  assert.equal(d.seen[0].tools.length, 4);
+  assert.equal(d.seen[0].tools.length, 5);
 });
 
 test("agent: browser tools go back to the extension, then the answer comes from the returned data", async () => {
   const d = deps([call("query_unit_data", { sql: "SELECT scout FROM scouts" })]);
   const r1 = await handleAgent(d, body([{ role: "user", content: "How are we doing?" }]), "ip");
   assert.deepEqual(r1.body.toolCalls, [{ id: "c_query_unit_data", name: "query_unit_data", arguments: JSON.stringify({ sql: "SELECT scout FROM scouts" }) }]);
-  const convo = [{ role: "user", content: "How are we doing?" }, ...r1.body.added, { role: "tool", tool_call_id: "c_query_unit_data", name: "query_unit_data", content: "S1 | rank Star" }];
+  const convo = [{ role: "user", content: "How are we doing?" }, ...r1.body.added, { role: "tool", tool_call_id: "c_query_unit_data", name: "query_unit_data_checked", content: "CHECK: AGREE (both list the same 1 Scouts)\nQUERY A RESULT:\n1 row(s)\nscout\nS1" }];
   const d2 = deps([say("S1 is a Star Scout.")]);
   const r2 = await handleAgent(d2, body(convo), "ip");
   assert.equal(r2.body.reply, "S1 is a Star Scout.");
-  assert.ok(d2.seen[0].messages.some((m) => m.role === "tool" && m.content.includes("S1 | rank Star")));
+  assert.ok(d2.seen[0].messages.some((m) => m.role === "tool" && m.content.includes("CHECK: AGREE")));
   assert.equal(d2.seen[0].messages[0].role, "system");
 });
 
@@ -83,7 +83,7 @@ test("an answer about Scouts with no unit data looked at is sent back once", asy
   const d = deps([say("S12 earned 38 badges."), call("query_unit_data", { sql: "SELECT 1" })]);
   const r = await handleAgent(d, body([{ role: "user", content: "Which badges has only one Scout earned?" }]), "ip");
   assert.equal(r.body.toolCalls[0].name, "query_unit_data");
-  assert.ok(r.body.added.some((m) => m.role === "user" && /no unit data was queried/.test(m.content)));
+  assert.ok(r.body.added.some((m) => m.role === "user" && /query_unit_data_checked/.test(m.content)));
 });
 
 test("a long answer with no lookup at all is sent back once to search the guides", async () => {
@@ -118,4 +118,18 @@ test("numbers in an answer must come from the lookups of this question", async (
   assert.deepEqual(ungroundedNumbers("3 Scouts are at least 50%: S3 89%, S8 84%, S1 75%.", q), []);
   assert.deepEqual(ungroundedNumbers("There are 8 scouts. Pat is at 57%.", q).sort(), ["57", "8"]);
   assert.deepEqual(ungroundedNumbers("8 scouts", [{ role: "user", content: "x" }]), []); // no lookup: other checks apply
+});
+
+test("a self-check that disagrees escalates the question to the stronger model", async () => {
+  const models = [];
+  const d = deps([say("How I read this: next rank. 10 Scouts.")]);
+  const run = d.ai.run;
+  d.ai.run = async (model, input) => { models.push(model); return run(model, input); };
+  d.cfg.strongModel = "strong-model";
+  const convo = [{ role: "user", content: "How many Scouts are at least 50% done?" },
+    { role: "assistant", content: "", tool_calls: [{ id: "k1", type: "function", function: { name: "query_unit_data_checked", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "k1", name: "query_unit_data_checked", content: "CHECK: DISAGREE (A gives 13, B gives 10)\nQUERY A RESULT:\n1 row(s)\nn\n13\nQUERY B RESULT:\n1 row(s)\nn\n10" }];
+  await handleAgent(d, body(convo), "ip");
+  assert.equal(models[0], "strong-model");
+  assert.ok(!d.seen[0].messages.some((m) => m.role === "tool")); // plain-turn history for the stronger model
 });

@@ -1,6 +1,6 @@
 import { chat, health, feedback, interpret, troop, agent, normalizeBackendUrl, ApiError } from './api.js';
 import { buildDigest, maskForTroop, restoreCodes, itemRecords } from './advancement/digest.js';
-import { createLibrary } from './library/db.js';
+import { createLibrary, checkedLookup } from './library/db.js';
 import { runPlan } from './advancement/engine.js';
 import { maskForInterpret, restorePlan } from './advancement/mask.js';
 import { renderPreview } from './preview.js';
@@ -302,7 +302,15 @@ async function askAgent(text) {
     }
     for (const call of res.toolCalls) {
       let content;
-      if (call.name === 'query_unit_data') {
+      if (call.name === 'query_unit_data_checked') {
+        // D40: two independent queries, compared here by code (AGREE / DISAGREE).
+        setBusy(false);
+        let a = {};
+        try { a = JSON.parse(call.arguments || '{}'); } catch { /* ignore */ }
+        const lib = await unitLibrary(text);
+        if (!lib) content = 'The leader declined to open Scoutbook Plus, so the unit records are not available.';
+        else { usedTroop = true; setBusy(true, 'Checking your unit’s records two ways…'); content = checkedLookup(lib, a); }
+      } else if (call.name === 'query_unit_data') {
         setBusy(false);
         let a = {};
         try { a = JSON.parse(call.arguments || '{}'); } catch { /* ignore */ }

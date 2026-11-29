@@ -237,3 +237,47 @@ export function createLibrary(SQL) {
     close() { try { db.close(); } catch { /* already closed */ } loaded.clear(); },
   };
 }
+
+/**
+ * D40 self-check: compare the results of two independent queries for the same question. Code decides, not a model.
+ * Agree when: both are one value and equal; or one is a single count equal to the other's row count; or both name the
+ * same set of Scout codes; or (no codes) both have the same rows.
+ * @returns {{ agree: boolean, why: string }}
+ */
+export function checkAgreement(a, b) {
+  const parse = (t) => {
+    const s = String(t || '');
+    if (/^SQL error|^Only one read-only|^Give a SQL/.test(s)) return { error: s.split('\n')[0] };
+    if (/^0 rows\./.test(s)) return { rows: [], count: 0 };
+    const lines = s.split('\n').filter((l) => l && !/^\(/.test(l));
+    const count = Number((/^(\d+) row\(s\)/.exec(lines[0]) || [])[1] || 0);
+    const rows = lines.slice(2).map((l) => l.split('\t'));
+    return { count, rows };
+  };
+  const A = parse(a), B = parse(b);
+  if (A.error || B.error) return { agree: false, why: `a query failed (${A.error || B.error})` };
+  const single = (R) => (R.count === 1 && R.rows[0] && R.rows[0].length === 1 && /^-?\d+(?:\.\d+)?$/.test(R.rows[0][0]) ? Number(R.rows[0][0]) : null);
+  const codes = (R) => new Set(R.rows.flat().filter((c) => /^S\d{1,3}$/.test(c)));
+  const sa = single(A), sb = single(B);
+  if (sa !== null && sb !== null) return sa === sb ? { agree: true, why: `both give ${sa}` } : { agree: false, why: `A gives ${sa}, B gives ${sb}` };
+  if (sa !== null || sb !== null) {
+    const v = sa !== null ? sa : sb, other = sa !== null ? B : A;
+    const n = codes(other).size || other.count;
+    return v === n ? { agree: true, why: `count ${v} matches the ${n} listed` } : { agree: false, why: `count ${v} but ${n} listed` };
+  }
+  const ca = codes(A), cb = codes(B);
+  if (ca.size || cb.size) {
+    const onlyA = [...ca].filter((c) => !cb.has(c)), onlyB = [...cb].filter((c) => !ca.has(c));
+    return !onlyA.length && !onlyB.length ? { agree: true, why: `both list the same ${ca.size} Scouts` }
+      : { agree: false, why: `only in A: ${onlyA.join(', ') || 'none'}; only in B: ${onlyB.join(', ') || 'none'}` };
+  }
+  const norm = (R) => R.rows.map((r) => r.join('|')).sort().join('\n');
+  return A.count === B.count && norm(A) === norm(B) ? { agree: true, why: `same ${A.count} rows` } : { agree: false, why: `A has ${A.count} rows, B has ${B.count}, contents differ` };
+}
+
+/** Runs both queries of a checked lookup and reports them with the agreement verdict (text for the agent). */
+export function checkedLookup(lib, args) {
+  const a = lib.query(String(args.sql_a || '')), b = lib.query(String(args.sql_b || ''));
+  const v = checkAgreement(a, b);
+  return `CHECK: ${v.agree ? 'AGREE' : 'DISAGREE'} (${v.why})\nQUERY A RESULT:\n${a}\nQUERY B RESULT:\n${b}`;
+}

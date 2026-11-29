@@ -27,6 +27,8 @@ export function getConfig(env = {}) {
     modelTimeoutMs: num(env.MODEL_TIMEOUT_MS, 40000),
     firstTokenMs: num(env.FIRST_TOKEN_MS, 0),
     agentTimeoutMs: num(env.AGENT_TIMEOUT_MS, 40000),
+    // D40: model used when the self-check disagrees (two independent queries gave different answers).
+    strongModel: env.STRONG_MODEL || "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     // Optional JSON object merged into the main chat model's request (e.g. {"chat_template_kwargs":{"enable_thinking":false}}).
     chatExtra: (() => { try { const o = JSON.parse(env.CHAT_EXTRA_JSON || ""); return o && typeof o === "object" && !Array.isArray(o) ? o : null; } catch { return null; } })(),
     debugDiag: String(env.DEBUG_DIAG || "") === "1",
