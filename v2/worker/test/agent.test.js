@@ -101,3 +101,13 @@ test("[SOURCE n] citations are normalized to [n] and listed", async () => {
   assert.match(r.body.reply, /adult \[1\]\./);
   assert.equal(r.body.sources.length, 1);
 });
+
+test("an answer built on an empty query is sent back once to re-check", async () => {
+  const convo = [{ role: "user", content: "Anyone waiting for a Scoutmaster conference?" },
+    { role: "assistant", content: "", tool_calls: [{ id: "q1", type: "function", function: { name: "query_unit_data", arguments: "{\"sql\":\"SELECT 1\"}" } }] },
+    { role: "tool", tool_call_id: "q1", name: "query_unit_data", content: "0 rows.\n(An empty or zero result often means the query is wrong: re-check the joins and filters before concluding there is nothing.)" }];
+  const d = deps([say("No Scouts are waiting."), call("query_unit_data", { sql: "SELECT scout FROM rank_readiness WHERE next_step = 'scoutmaster conference'" })]);
+  const r = await handleAgent(d, body(convo), "ip");
+  assert.equal(r.body.toolCalls[0].name, "query_unit_data");
+  assert.ok(r.body.added.some((m) => m.role === "user" && /returned nothing/.test(m.content)));
+});

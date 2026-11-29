@@ -186,7 +186,7 @@ export async function handleAgent(deps, b, ip) {
   // Lookups already made in this question (from the client's conversation too): an identical repeat is not re-run.
   const done = new Set(convo.filter((m) => m.role === "assistant" && m.tool_calls).flatMap((m) => m.tool_calls.map((c) => `${c.function.name}|${String(c.function.arguments).toLowerCase().replace(/\s+/g, " ")}`)));
 
-  let nudged = false, nudgedPolicy = false;
+  let nudged = false, nudgedPolicy = false, nudgedEmpty = false;
   for (let n = 0; n < MAX_MODEL_CALLS; n++) {
     let out;
     try { out = await think(deps, messages, { final: n === MAX_MODEL_CALLS - 1 }); }
@@ -202,6 +202,14 @@ export async function handleAgent(deps, b, ip) {
       if (!anyTool && !nudgedPolicy && out.text.length > 300 && n < MAX_MODEL_CALLS - 2) {
         nudgedPolicy = true;
         const nudge = { role: "user", content: "(ScouterBot check: you answered without looking anything up. Any Scouting America rule, policy or requirement in the answer must come from search_official_guides or get_official_requirements, with citations. Look it up first; label anything that is not from a tool as general knowledge.)" };
+        messages.push(nudge); added.push(nudge);
+        continue;
+      }
+      // Guardrail check: the last unit-data query of this question came back empty/zero -> re-check once before "none".
+      const lastQuery = messages.slice(lastUser + 1).filter((m) => m.role === "tool" && m.name === "query_unit_data").pop();
+      if (lastQuery && /empty or zero result/i.test(lastQuery.content) && !nudgedEmpty && n < MAX_MODEL_CALLS - 2) {
+        nudgedEmpty = true;
+        const nudge = { role: "user", content: "(ScouterBot check: your last query returned nothing. Before telling the leader there are none, re-read the table descriptions (WHERE TO LOOK, the statuses, next_step) and check that your query matches what the leader meant; run a corrected query if needed.)" };
         messages.push(nudge); added.push(nudge);
         continue;
       }

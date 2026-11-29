@@ -93,4 +93,5 @@ test('rank_readiness: conference vs board readiness from approved requirements o
   lib.loadAdvancements(rows.join('\n'));
   const r = lib.query("SELECT open_before_final, conference, board, is_next_rank FROM rank_readiness WHERE scout = 'S1' AND rank = 'Tenderfoot'");
   assert.match(r, /\n0\tnot recorded\tnot recorded\t1$/, r);
+  assert.match(lib.query("SELECT next_step FROM rank_readiness WHERE scout = 'S1' AND rank = 'Tenderfoot'"), /\nscoutmaster conference$/);
 });
