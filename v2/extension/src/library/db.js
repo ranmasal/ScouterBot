@@ -53,7 +53,14 @@ rank_progress(scout TEXT, rank TEXT -- a Scouts BSA rank ABOVE the Scout's curre
   version TEXT -- current official requirements version, requirement TEXT -- official number like '5a', description TEXT -- short official name,
   final_step INT -- 1 for the Scoutmaster conference and the board of review, status TEXT -- 'approved' | 'completed' | 'not recorded')
   -- every official requirement of every rank a Scout does not hold yet, with that Scout's status on it (ranks already held have no rows)
-WHAT THE STATUSES MEAN (Scoutbook's own terms): 'completed' = marked complete and WAITING FOR APPROVAL; it does not count yet. 'counselor approved' = a merit badge counselor signed off and a unit leader still has to approve. 'approved' = verified by a leader; only approved counts as done. 'started' = some requirements recorded but the item is not completed. 'not started' / 'not recorded' = nothing entered. So "completed requirements waiting to be approved" = status 'completed'; "ready for a Scoutmaster conference" needs every other requirement 'approved'. The export does not include who approved anything, only the dates.
+rank_readiness(scout TEXT, current_rank TEXT, rank TEXT, rank_order INT, is_next_rank INT -- 1 for the rank right after current_rank,
+  requirements INT, approved INT, completed INT, not_recorded INT, open_before_final INT -- requirements other than the conference and board that are NOT approved,
+  conference TEXT, board TEXT -- status of the Scoutmaster conference and the board of review: 'approved' | 'completed' | 'not recorded' (board is NULL for Scout rank, which has none))
+  -- one row per Scout per Scouts BSA rank not yet held. Ready for a Scoutmaster conference = open_before_final = 0 AND conference <> 'approved'. Ready for a board of review = open_before_final = 0 AND conference = 'approved' AND board <> 'approved'.
+WHAT THE STATUSES MEAN (Scoutbook's own terms): 'completed' = marked complete and WAITING FOR APPROVAL; it does not count yet. 'approved' = verified; only approved counts as done. 'started' = some requirements recorded but the item is not completed. 'not started' / 'not recorded' = nothing entered. So "completed requirements waiting to be approved" = status 'completed'.
+APPROVAL RULES: Rank requirements (Scout through Eagle) count when a unit leader approves them. Merit badges need both the counselor's and a unit leader's approval; 'counselor approved' = the counselor signed off and a leader still has to approve. The export holds approval dates, not who approved.
+EAGLE SCOUT: the Eagle board of review and the rank approval do not happen in Scoutbook. The unit submits the completed Eagle Scout Application to the council office; only after the council approves does Scoutbook show Eagle as approved/recorded (then it is awarded from "To Award" on the unit roster). An Eagle conference or board that shows 'completed' is normal while the council process is under way; do not call it an approval the unit leader can give.
+WHERE TO LOOK: status of a badge, award or rank per Scout (approved / started / not started, Eagle-required) -> item_progress. Readiness for a conference or board -> rank_readiness. Individual requirements of a rank -> rank_progress. Requirement rows as recorded (any item) -> requirements.
 Link tables by scout: e.g. what Scouts who are currently Life have earned = earned e JOIN scouts s ON s.scout = e.scout WHERE s.current_rank = 'Life'.`;
 
 // Matches catalog names to export names: "Totin' Chip (2024)" ~ "Totin' Chip", "World Conservation Award v2016 (Scouts BSA)"
@@ -152,7 +159,20 @@ export function advancementTables(csvText) {
     for (const a of AWARDS) add('award', a, 'Scouts BSA', itemKey(a));
     for (const [k, p] of mine) if (!used.has(k)) items.push([code, p.category, p.item, p.program, null, null, statusOf(p), p.approved, p.completed, p.last]);
   }
-  return { scouts, earned, reqs, progress, items, codeOf, nameOf, model };
+  // Readiness summary per Scout per rank not yet held (built from rank_progress rows).
+  const readiness = [];
+  const byKey = new Map();
+  for (const p of progress) { const k = `${p[0]}|${p[1]}`; if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(p); }
+  for (const rowsFor of byKey.values()) {
+    const [code, rank, order] = rowsFor[0];
+    const s = model.scouts.find((x) => codeOf.get(x) === code);
+    const n = (st) => rowsFor.filter((p) => p[7] === st).length;
+    const fin = (re) => { const p = rowsFor.find((x) => x[6] === 1 && re.test(x[5])); return p ? p[7] : null; };
+    readiness.push([code, s && s.rankIndex >= 0 ? SB_RANKS[s.rankIndex].label : null, rank, order, s && order === s.rankIndex + 1 ? 1 : 0,
+      rowsFor.length, n('approved'), n('completed'), n('not recorded'), rowsFor.filter((p) => p[6] === 0 && p[7] !== 'approved').length,
+      fin(/conference/i), fin(/board/i)]);
+  }
+  return { scouts, earned, reqs, progress, items, readiness, codeOf, nameOf, model };
 }
 
 const READ_ONLY = /^\s*(?:with|select)\b/i;
@@ -166,6 +186,7 @@ export function createLibrary(SQL) {
           CREATE TABLE earned (scout TEXT, program TEXT, category TEXT, item TEXT, version TEXT, date_completed TEXT, status TEXT, counselor_approved_date TEXT, leader_approved_date TEXT, awarded_date TEXT);
           CREATE TABLE requirements (scout TEXT, program TEXT, category TEXT, item TEXT, requirement TEXT, version TEXT, date_completed TEXT, status TEXT, counselor_approved_date TEXT, leader_approved_date TEXT);
           CREATE TABLE item_progress (scout TEXT, category TEXT, item TEXT, program TEXT, eagle_required INT, mb_category TEXT, status TEXT, requirements_approved INT, requirements_completed INT, last_activity TEXT);
+          CREATE TABLE rank_readiness (scout TEXT, current_rank TEXT, rank TEXT, rank_order INT, is_next_rank INT, requirements INT, approved INT, completed INT, not_recorded INT, open_before_final INT, conference TEXT, board TEXT);
           CREATE TABLE rank_progress (scout TEXT, rank TEXT, rank_order INT, version TEXT, requirement TEXT, description TEXT, final_step INT, status TEXT);`);
   const loaded = new Map(); // report -> { at: Date, rows }
   const insert = (table, rows, n) => {
@@ -176,8 +197,8 @@ export function createLibrary(SQL) {
     loaded,
     loadAdvancements(csvText, pulledAt = new Date()) {
       const t = advancementTables(csvText);
-      db.run('DELETE FROM scouts; DELETE FROM earned; DELETE FROM requirements; DELETE FROM rank_progress; DELETE FROM item_progress;');
-      insert('scouts', t.scouts, 3); insert('earned', t.earned, 10); insert('requirements', t.reqs, 10); insert('item_progress', t.items, 10); insert('rank_progress', t.progress, 8);
+      db.run('DELETE FROM scouts; DELETE FROM earned; DELETE FROM requirements; DELETE FROM rank_progress; DELETE FROM item_progress; DELETE FROM rank_readiness;');
+      insert('scouts', t.scouts, 3); insert('earned', t.earned, 10); insert('requirements', t.reqs, 10); insert('item_progress', t.items, 10); insert('rank_progress', t.progress, 8); insert('rank_readiness', t.readiness, 12);
       loaded.set('advancements', { at: pulledAt, rows: t.earned.length + t.reqs.length });
       return t;
     },

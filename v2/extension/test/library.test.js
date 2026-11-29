@@ -80,3 +80,16 @@ test('item_progress: Scoutbook statuses per Scout for every badge and award; cou
   assert.match(lib.query("SELECT eagle_required FROM item_progress WHERE scout = 'S1' AND item = 'Camping'"), /\n1$/);
   assert.match(lib.query("SELECT COUNT(*) FROM (SELECT scout, item FROM item_progress GROUP BY 1, 2 HAVING COUNT(*) > 1)"), /\n0\n/);
 });
+
+test('rank_readiness: conference vs board readiness from approved requirements only', { skip: !existsSync(vendor) }, async () => {
+  const file = (n) => new URL('../vendor/sqljs/' + n, import.meta.url);
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', '__dirname', readFileSync(file('sql-wasm.js'), 'utf8'))(mod, mod.exports, req, '.');
+  const SQL = await mod.exports({ wasmBinary: readFileSync(file('sql-wasm.wasm')) });
+  const lib = createLibrary(SQL);
+  const rows = [H, '1,Alex,Avery,Rank,Scout Rank,,01/02/2025,True,True'];
+  for (const n of ['1a', '1b', '1c', '2', '3a', '3b', '3c', '3d', '4a', '4b', '4c', '5', '6a', '6b', '6c', '7', '8', '9']) rows.push(`1,Alex,Avery,Tenderfoot Rank Requirements,${n},2022,03/01/2025,True,False`);
+  lib.loadAdvancements(rows.join('\n'));
+  const r = lib.query("SELECT open_before_final, conference, board, is_next_rank FROM rank_readiness WHERE scout = 'S1' AND rank = 'Tenderfoot'");
+  assert.match(r, /\n0\tnot recorded\tnot recorded\t1$/, r);
+});
