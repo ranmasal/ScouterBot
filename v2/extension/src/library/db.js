@@ -40,14 +40,15 @@ export const SCHEMA = `TABLES (SQLite). Scouts are codes like 'S12'. Rows exist 
 scouts(scout TEXT, current_rank TEXT -- highest Scouts BSA rank held, or NULL, current_rank_order INT -- 0 Scout .. 6 Eagle, -1 none)
 earned(scout TEXT, program TEXT -- 'Scouts BSA' | 'Cub Scouts' | 'Any program' | other, category TEXT -- 'rank' | 'merit_badge' | 'award' | 'other',
   item TEXT -- e.g. 'First Class', 'First Aid', 'Totin'' Chip', version TEXT, date_completed TEXT -- 'YYYY-MM-DD',
-  status TEXT -- 'needs approval' (completed, not yet approved by a leader) | 'to present' (approved, not yet presented: what to buy and present at a Court of Honor) | 'presented',
+  status TEXT -- 'awaiting approval' | 'to present' (approved, not yet presented: what to buy and present at a Court of Honor) | 'presented',
   awarded_date TEXT)   -- one row per rank, merit badge or award a Scout has completed
 requirements(scout TEXT, program TEXT, category TEXT, item TEXT, requirement TEXT -- number like '5a' or the requirement text, version TEXT, date_completed TEXT,
-  status TEXT -- 'recorded' | 'needs approval')   -- one row per requirement a Scout has recorded; the item itself may or may not be in earned
+  status TEXT -- 'approved' | 'awaiting approval')   -- one row per requirement a Scout has recorded; the item itself may or may not be in earned
 rank_progress(scout TEXT, rank TEXT -- a Scouts BSA rank ABOVE the Scout's current rank, rank_order INT -- 0 Scout .. 6 Eagle (next rank = current_rank_order + 1),
   version TEXT -- current official requirements version, requirement TEXT -- official number like '5a', description TEXT -- short official name,
-  final_step INT -- 1 for the Scoutmaster conference and the board of review, status TEXT -- 'recorded' | 'needs approval' | 'not recorded')
+  final_step INT -- 1 for the Scoutmaster conference and the board of review, status TEXT -- 'approved' | 'awaiting approval' | 'not recorded')
   -- every official requirement of every rank a Scout does not hold yet, with that Scout's status on it (ranks already held have no rows)
+WHAT THE STATUSES MEAN: 'approved' = verified by someone authorized to approve; it is the ONLY status that counts as done or completed. 'awaiting approval' = marked complete in Scoutbook but not yet verified, so it does NOT count as done (it is what "waiting to be approved" means). 'not recorded' = nothing entered.
 Link tables by scout: e.g. what Scouts who are currently Life have earned = earned e JOIN scouts s ON s.scout = e.scout WHERE s.current_rank = 'Life'.`;
 
 /** Advancements Export CSV -> rows for the scouts, earned and requirements tables, plus the code maps. */
@@ -67,8 +68,8 @@ export function advancementTables(csvText) {
     const c = classify(r[ct], r[ca]);
     const ap = yes(r[cap]), aw = caw >= 0 ? yes(r[caw]) : 0;
     const version = String(r[cv] || '').trim() || null, date = isoOf(r[cd]);
-    if (c.is_requirement) reqs.push([code, c.program, c.category, c.item, normReq(r[ca]), version, date, ap ? 'recorded' : 'needs approval']);
-    else earned.push([code, c.program, c.category, c.item, version, date, !ap ? 'needs approval' : aw ? 'presented' : 'to present', cad >= 0 ? isoOf(r[cad]) : null]);
+    if (c.is_requirement) reqs.push([code, c.program, c.category, c.item, normReq(r[ca]), version, date, ap ? 'approved' : 'awaiting approval']);
+    else earned.push([code, c.program, c.category, c.item, version, date, !ap ? 'awaiting approval' : aw ? 'presented' : 'to present', cad >= 0 ? isoOf(r[cad]) : null]);
   }
   const scouts = model.scouts.map((s) => [codeOf.get(s), s.rankIndex >= 0 ? SB_RANKS[s.rankIndex].label : null, s.rankIndex]);
   // Official requirements of every rank above each Scout's current rank, with the Scout's status on each (exact
@@ -82,7 +83,7 @@ export function advancementTables(csvText) {
       const rec = new Map(s.items.filter((i) => i.type === R.reqType).map((i) => [i.req, i]));
       for (const q of def.reqs) {
         const it = rec.get(q.n);
-        progress.push([codeOf.get(s), R.label, idx, def.version, q.n, q.short, FINAL_STEP.test(q.short) ? 1 : 0, !it ? 'not recorded' : it.approved ? 'recorded' : 'needs approval']);
+        progress.push([codeOf.get(s), R.label, idx, def.version, q.n, q.short, FINAL_STEP.test(q.short) ? 1 : 0, !it ? 'not recorded' : it.approved ? 'approved' : 'awaiting approval']);
       }
     }
   }
