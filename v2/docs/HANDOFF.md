@@ -1,4 +1,8 @@
-# ScouterBot v2: session handoff (2026-11-28)
+# ScouterBot v2: session handoff (updated 2026-11-29)
+
+**2026-11-29 update:** D38-D39 added rank_progress, rank_readiness and item_progress to the session library, Scoutbook status terms (completed = awaiting approval), counselor vs leader approval, and the Eagle council process. Verified live: ready for conference, completed requirements awaiting approval, counselor-approved badges, Eagle-required not started, Eagle board approval. Latest commit: see `git log`.
+
+(Original 2026-11-28 notes follow.)
 
 Paused on purpose: Cloudflare's free Workers AI allowance (10,000 neurons/day) ran out at about 05:00 UTC on
 2026-11-28, mostly because of testing. It resets at 00:00 UTC. Everything below is committed on branch
