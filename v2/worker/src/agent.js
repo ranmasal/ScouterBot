@@ -186,7 +186,7 @@ export async function handleAgent(deps, b, ip) {
   // Lookups already made in this question (from the client's conversation too): an identical repeat is not re-run.
   const done = new Set(convo.filter((m) => m.role === "assistant" && m.tool_calls).flatMap((m) => m.tool_calls.map((c) => `${c.function.name}|${String(c.function.arguments).toLowerCase().replace(/\s+/g, " ")}`)));
 
-  let nudged = false, nudgedPolicy = false, nudgedEmpty = false;
+  let nudged = false, nudgedPolicy = false, nudgedEmpty = false, nudgedNumbers = false;
   for (let n = 0; n < MAX_MODEL_CALLS; n++) {
     let out;
     try { out = await think(deps, messages, { final: n === MAX_MODEL_CALLS - 1 }); }
@@ -202,6 +202,14 @@ export async function handleAgent(deps, b, ip) {
       if (!anyTool && !nudgedPolicy && out.text.length > 300 && n < MAX_MODEL_CALLS - 2) {
         nudgedPolicy = true;
         const nudge = { role: "user", content: "(ScouterBot check: you answered without looking anything up. Any Scouting America rule, policy or requirement in the answer must come from search_official_guides or get_official_requirements, with citations. Look it up first; label anything that is not from a tool as general knowledge.)" };
+        messages.push(nudge); added.push(nudge);
+        continue;
+      }
+      // Guardrail check: counts and percentages in the answer must come from this question's lookups (or the question).
+      const unsupported = ungroundedNumbers(out.text, messages.slice(lastUser));
+      if (unsupported.length && !nudgedNumbers && n < MAX_MODEL_CALLS - 2) {
+        nudgedNumbers = true;
+        const nudge = { role: "user", content: `(ScouterBot check: these numbers in your answer do not appear in any lookup result for this question: ${unsupported.slice(0, 8).join(", ")}. Do not calculate, count or compare yourself: get every count and percentage from a query (COUNT, GROUP BY, the pct_ columns), then answer only with numbers from the results.)` };
         messages.push(nudge); added.push(nudge);
         continue;
       }
@@ -278,4 +286,20 @@ ${neutralize(r.text)}
     if (browser.length) return { status: 200, body: { toolCalls: browser.map((c) => ({ id: c.id, name: c.function.name, arguments: c.function.arguments })), added, sources, remainingToday: rl.remaining } };
   }
   return { status: 502, body: { error: { code: "upstream", message: "ScouterBot could not finish that question. Please try asking it more simply." } } };
+}
+
+/**
+ * Counts ("8 Scouts", "22 requirements") and percentages ("57%") in an answer that appear nowhere in this question's
+ * tool results or the question itself. Only checked when a tool ran (answers with no lookup are handled separately).
+ */
+export function ungroundedNumbers(answer, questionMessages) {
+  const tools = questionMessages.filter((m) => m.role === "tool");
+  if (!tools.length) return [];
+  const known = new Set();
+  for (const m of questionMessages) for (const x of String(m.content || "").replace(/\bS\d{1,3}\b/g, " ").match(/\d+(?:\.\d+)?/g) || []) { known.add(x); known.add(String(Math.round(Number(x)))); }
+  const claimed = new Set();
+  const text = String(answer || "");
+  for (const m of text.matchAll(/(\d{1,4})(?:\.\d+)?\s?%/g)) claimed.add(m[1]);
+  for (const m of text.matchAll(/\b(\d{1,4})\s+(?:of\s+(?:them|those|these|\d+)|scouts?|requirements?|merit\s+badges?|badges?|awards?|ranks?|items?|people|youth)\b/gi)) claimed.add(m[1]);
+  return [...claimed].filter((x) => !known.has(x));
 }

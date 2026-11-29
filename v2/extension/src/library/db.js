@@ -56,9 +56,11 @@ rank_progress(scout TEXT, rank TEXT -- a Scouts BSA rank ABOVE the Scout's curre
 rank_readiness(scout TEXT, current_rank TEXT, rank TEXT, rank_order INT, is_next_rank INT -- 1 for the rank right after current_rank,
   requirements INT, approved INT, completed INT, not_recorded INT, open_before_final INT -- requirements other than the conference and board that are NOT approved,
   conference TEXT, board TEXT -- status of the Scoutmaster conference and the board of review: 'approved' | 'completed' | 'not recorded' (board is NULL for Scout rank, which has none),
-  next_step TEXT -- what the Scout is waiting on for this rank: 'requirements' (some other requirement not approved yet) | 'scoutmaster conference' | 'board of review' | 'eagle application to council' | 'rank approval')
-  -- one row per Scout per Scouts BSA rank not yet held. "Ready for / waiting for a Scoutmaster conference" = is_next_rank = 1 AND next_step = 'scoutmaster conference'. "Ready for a board of review" = next_step = 'board of review'.
+  next_step TEXT -- what the Scout is waiting on for this rank: 'requirements' (some other requirement not approved yet) | 'scoutmaster conference' | 'board of review' | 'eagle application to council' | 'rank approval',
+  pct_approved INT -- approved / requirements, as a whole percent, pct_approved_or_completed INT -- (approved + completed) / requirements)
+  -- one row per Scout per Scouts BSA rank not yet held (Scouts who hold Eagle have no rows). "Ready for / waiting for a Scoutmaster conference" = is_next_rank = 1 AND next_step = 'scoutmaster conference'. "Ready for a board of review" = next_step = 'board of review'.
   -- When leaders say a Scout has "all requirements approved" for readiness, they mean every requirement EXCEPT the Scoutmaster conference and board of review (those come last).
+  -- "Their rank requirements" / "progress on their rank" means each Scout's NEXT rank (is_next_rank = 1) unless a rank is named. Use pct_ columns for percentages; never calculate them yourself.
 WHAT THE STATUSES MEAN (Scoutbook's own terms): 'completed' = marked complete and WAITING FOR APPROVAL; it does not count yet. 'approved' = verified; only approved counts as done. 'started' = some requirements recorded but the item is not completed. 'not started' / 'not recorded' = nothing entered. So "completed requirements waiting to be approved" = status 'completed'.
 APPROVAL RULES: Rank requirements (Scout through Eagle) count when a unit leader approves them. Merit badges need both the counselor's and a unit leader's approval; 'counselor approved' = the counselor signed off and a leader still has to approve. The export holds approval dates, not who approved.
 EAGLE SCOUT: the Eagle board of review and the rank approval do not happen in Scoutbook. The unit submits the completed Eagle Scout Application to the council office; only after the council approves does Scoutbook show Eagle as approved/recorded (then it is awarded from "To Award" on the unit roster). An Eagle conference or board that shows 'completed' is normal while the council process is under way; do not call it an approval the unit leader can give.
@@ -178,6 +180,8 @@ export function advancementTables(csvText) {
     const [open, conf, board] = [r[9], r[10], r[11]];
     r.push(open > 0 ? 'requirements' : conf !== 'approved' ? 'scoutmaster conference' : rank === 'Eagle' ? 'eagle application to council'
       : board !== null && board !== 'approved' ? 'board of review' : 'rank approval');
+    const [total, appr, comp] = [r[5], r[6], r[7]];
+    r.push(total ? Math.round((100 * appr) / total) : 0, total ? Math.round((100 * (appr + comp)) / total) : 0);
   }
   return { scouts, earned, reqs, progress, items, readiness, codeOf, nameOf, model };
 }
@@ -193,7 +197,7 @@ export function createLibrary(SQL) {
           CREATE TABLE earned (scout TEXT, program TEXT, category TEXT, item TEXT, version TEXT, date_completed TEXT, status TEXT, counselor_approved_date TEXT, leader_approved_date TEXT, awarded_date TEXT);
           CREATE TABLE requirements (scout TEXT, program TEXT, category TEXT, item TEXT, requirement TEXT, version TEXT, date_completed TEXT, status TEXT, counselor_approved_date TEXT, leader_approved_date TEXT);
           CREATE TABLE item_progress (scout TEXT, category TEXT, item TEXT, program TEXT, eagle_required INT, mb_category TEXT, status TEXT, requirements_approved INT, requirements_completed INT, last_activity TEXT);
-          CREATE TABLE rank_readiness (scout TEXT, current_rank TEXT, rank TEXT, rank_order INT, is_next_rank INT, requirements INT, approved INT, completed INT, not_recorded INT, open_before_final INT, conference TEXT, board TEXT, next_step TEXT);
+          CREATE TABLE rank_readiness (scout TEXT, current_rank TEXT, rank TEXT, rank_order INT, is_next_rank INT, requirements INT, approved INT, completed INT, not_recorded INT, open_before_final INT, conference TEXT, board TEXT, next_step TEXT, pct_approved INT, pct_approved_or_completed INT);
           CREATE TABLE rank_progress (scout TEXT, rank TEXT, rank_order INT, version TEXT, requirement TEXT, description TEXT, final_step INT, status TEXT);`);
   const loaded = new Map(); // report -> { at: Date, rows }
   const insert = (table, rows, n) => {
@@ -205,7 +209,7 @@ export function createLibrary(SQL) {
     loadAdvancements(csvText, pulledAt = new Date()) {
       const t = advancementTables(csvText);
       db.run('DELETE FROM scouts; DELETE FROM earned; DELETE FROM requirements; DELETE FROM rank_progress; DELETE FROM item_progress; DELETE FROM rank_readiness;');
-      insert('scouts', t.scouts, 3); insert('earned', t.earned, 10); insert('requirements', t.reqs, 10); insert('item_progress', t.items, 10); insert('rank_progress', t.progress, 8); insert('rank_readiness', t.readiness, 13);
+      insert('scouts', t.scouts, 3); insert('earned', t.earned, 10); insert('requirements', t.reqs, 10); insert('item_progress', t.items, 10); insert('rank_progress', t.progress, 8); insert('rank_readiness', t.readiness, 15);
       loaded.set('advancements', { at: pulledAt, rows: t.earned.length + t.reqs.length });
       return t;
     },

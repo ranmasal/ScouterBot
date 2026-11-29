@@ -111,3 +111,11 @@ test("an answer built on an empty query is sent back once to re-check", async ()
   assert.equal(r.body.toolCalls[0].name, "query_unit_data");
   assert.ok(r.body.added.some((m) => m.role === "user" && /returned nothing/.test(m.content)));
 });
+
+test("numbers in an answer must come from the lookups of this question", async () => {
+  const { ungroundedNumbers } = await import("../src/agent.js");
+  const q = [{ role: "user", content: "How many Scouts are at least 50% done?" }, { role: "tool", name: "query_unit_data", content: "3 row(s)\nscout\tpct_approved\nS3\t89\nS8\t84\nS1\t75" }];
+  assert.deepEqual(ungroundedNumbers("3 Scouts are at least 50%: S3 89%, S8 84%, S1 75%.", q), []);
+  assert.deepEqual(ungroundedNumbers("There are 8 scouts. Pat is at 57%.", q).sort(), ["57", "8"]);
+  assert.deepEqual(ungroundedNumbers("8 scouts", [{ role: "user", content: "x" }]), []); // no lookup: other checks apply
+});
