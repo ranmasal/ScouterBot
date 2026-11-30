@@ -6,6 +6,8 @@ Later on 2026-11-29: D40 self-checking (two independent queries compared by code
 
 D41 (2026-11-29 evening): requirement_progress for merit badges and awards (the rank treatment, finally applied to badges/awards), server-side "How I read this" from the agreed check, tool requests written as text are run, 80-message limit with the leader asked before any history is left out. Retest also: "Can you list the Scouts who need to complete requirement 8 for the Communication Merit Badge?" -> S3, S6, S7, S14, S22 (S8: completed, awaiting approval).
 
+2026-11-30 ~01:20 UTC: D42 (Llama removed from the agent; two disagreeing checks -> server shows both results; failure trace in the side panel). Test set ready: eval/unit-questions.json (14 of the leader's real questions, expected answers computed from the export by truth SQL) and eval/run-unit.mjs (`node eval/run-unit.mjs <export.csv> --truth` prints expected answers with no AI; without --truth it runs the live agent and grades PASS/FAIL/ASKED; --only id1,id2). NOT YET RUN: Cloudflare refused with 4006 "daily free allocation used up" while its analytics showed only 3,846 neurons since 00:00 UTC (8,056 the previous UTC day): the free window apparently does not reset at 00:00 UTC (rolling 24 h or another hour). The Worker's meter assumes UTC days. Next session: (1) run the test set once, measuring one question first; (2) report the pass rate; (3) fix failures by cause; (4) consider aligning the budget meter with Cloudflare's real window, or Workers Paid ($5/month) which removes the hard stop.
+
 (Original 2026-11-28 notes follow.)
 
 Paused on purpose: Cloudflare's free Workers AI allowance (10,000 neurons/day) ran out at about 05:00 UTC on
