@@ -125,7 +125,7 @@ test("a self-check that disagrees escalates the question to the stronger model",
   const d = deps([say("How I read this: next rank. 10 Scouts.")]);
   const run = d.ai.run;
   d.ai.run = async (model, input) => { models.push(model); return run(model, input); };
-  d.cfg.strongModel = "strong-model";
+  d.cfg.strongModel = "strong-model"; d.cfg.escalate = true; // escalation is off by default (D42)
   const convo = [{ role: "user", content: "How many Scouts are at least 50% done?" },
     { role: "assistant", content: "", tool_calls: [{ id: "k1", type: "function", function: { name: "query_unit_data_checked", arguments: "{}" } }] },
     { role: "tool", tool_call_id: "k1", name: "query_unit_data_checked", content: "CHECK: DISAGREE (A gives 13, B gives 10)\nQUERY A RESULT:\n1 row(s)\nn\n13\nQUERY B RESULT:\n1 row(s)\nn\n10" }];
@@ -179,4 +179,16 @@ test("answers about the unit start with the interpretation from the agreed self-
   const d = deps([say("S3, S6, S7, S14 and S22.")]);
   const r = await handleAgent(d, body(convo), "ip");
   assert.match(r.body.reply, /^\*\*How I read this:\*\* Scouts who started Communication with requirement 8 not recorded/);
+});
+
+test("two disagreeing checks: the server stops and shows both results instead of guessing (no model call)", async () => {
+  const dis = (id, a, b) => [
+    { role: "assistant", content: "", tool_calls: [{ id, type: "function", function: { name: "query_unit_data_checked", arguments: JSON.stringify({ interpretation: "Scouts who still need Communication 8", sql_a: "x", sql_b: "y" }) } }] },
+    { role: "tool", tool_call_id: id, name: "query_unit_data_checked", content: `CHECK: DISAGREE (only in A: S3; only in B: S8)\nQUERY A RESULT:\n${a}\nQUERY B RESULT:\n${b}` }];
+  const convo = [{ role: "user", content: "Who needs Communication 8?" }, ...dis("k1", "1 row(s)\nscout\nS3", "1 row(s)\nscout\nS8"), ...dis("k2", "1 row(s)\nscout\nS3", "1 row(s)\nscout\nS8")];
+  const d = deps([]);
+  const r = await handleAgent(d, body(convo), "ip");
+  assert.match(r.body.reply, /could not confirm an exact answer/);
+  assert.match(r.body.reply, /\| S3 \|/); assert.match(r.body.reply, /\| S8 \|/);
+  assert.equal(d.seen.length, 0);
 });

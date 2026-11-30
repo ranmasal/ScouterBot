@@ -22,7 +22,7 @@ WHERE INFORMATION IS (tools)
 - search_official_guides: the indexed official sources (Guide to Safe Scouting, Guide to Advancement, current rank and merit badge requirements and related scouting.org pages). Results are numbered SOURCE blocks.
 - get_official_requirements: the complete current official requirement list of one rank, merit badge or Scouts BSA award (exact lookup by name; short). Use it rather than a search when you need an item's requirements.
 - The leader's own unit's records are a SQL database built on the leader's computer from Scoutbook Plus reports pulled for this session (the schema is in the query_unit_data_checked description). Every Scout is a code like S12. The records contain the Advancements Export only (ranks, merit badges, awards and their requirements, Cub Scout and Scouts BSA); not Order of the Arrow membership, camping nights, service hours, attendance, dues, positions or personal details.
-  - query_unit_data_checked: how you establish any fact about the unit you will tell the leader (a count, a list, a yes/no, a percentage). First write down how you read the question (scope, every condition, what to report), then write TWO independent queries that answer it in different ways (different tables or different logic, not copies). The computer runs both and compares them: CHECK: AGREE means the answer is confirmed; CHECK: DISAGREE means at least one query, or your reading of the question, is wrong: work out which and try again. Let the database do all counting, percentages, ranking and comparing.
+  - query_unit_data_checked: how you establish any fact about the unit you will tell the leader (a count, a list, a yes/no, a percentage). First write down how you read the question (scope, every condition, what to report), then write TWO independent queries that answer it in different ways (different tables or different logic, not copies). The computer runs both and compares them: CHECK: AGREE means the answer is confirmed; CHECK: DISAGREE means at least one query, or your reading of the question, is wrong: work out which and try again. If a second check also disagrees, ScouterBot stops and shows the leader both results so they can say which they meant; never guess. Let the database do all counting, percentages, ranking and comparing.
   - query_unit_data: one query, for looking around (for example to see what values a column has). Not enough on its own for a fact you report.
 - read_current_page: the Scoutbook or scouting.org page open in the leader's browser, with names replaced.
 Call whichever tools the question needs, as many times as needed (for example several queries, or the unit data and the guides together). Do not call a tool you do not need. On a follow-up question, check the data again rather than relying on your earlier answer.
@@ -131,14 +131,14 @@ const withTimeout = (p, ms) => new Promise((resolve, reject) => {
 /** One model turn with tools: main model, then the fallback if it errors or is too slow. */
 async function think(deps, messages, { final = false, strong = false } = {}) {
   const { cfg } = deps;
-  // D40: after a self-check disagreement the question is escalated to the stronger model (plain-turn history).
-  const models = strong ? [cfg.strongModel || cfg.chatModelFallback].filter(Boolean)
-    : [cfg.chatModel, cfg.chatModelFallback].filter((m, i, a) => m && a.indexOf(m) === i);
+  // D42: the agent uses the main model only; a failed or slow call is retried once with the same model. (The stronger
+  // model escalation of D40 cost ~7x per call and did not improve accuracy; it stays available behind cfg.escalate.)
+  const models = strong && cfg.escalate ? [cfg.strongModel].filter(Boolean) : [cfg.chatModel, cfg.chatModel];
   let last;
   const trail = [];
   for (const [i, model] of models.entries()) {
     try {
-      const plain = strong || i > 0;
+      const plain = strong && cfg.escalate;
       const msgs = plain ? flatten(messages) : messages;
       const res = await withTimeout(deps.ai.run(model, { messages: final ? [...msgs, { role: "user", content: "(ScouterBot: no more lookups are possible for this question. Answer now from what you have, and say what you could not check.)" }] : msgs, ...(final ? {} : { tools: TOOLS }), max_tokens: 3000, temperature: 0.2, ...(!plain && cfg.chatExtra ? cfg.chatExtra : {}) }), plain ? 60000 : cfg.agentTimeoutMs || 40000);
       const out = readModelOutput(res);
@@ -231,6 +231,10 @@ export async function handleAgent(deps, b, ip) {
     // is retried by the main model first; it escalates only if errors repeat.
     const failedCheck = (c) => /^CHECK: DISAGREE \(a query failed/.test(c);
     const strong = (/^CHECK: DISAGREE/.test(lastCheck) && !failedCheck(lastCheck)) || checks.filter((m) => failedCheck(m.content)).length >= 2;
+    // D42: two working checks that disagree -> stop and show the leader both results and the reading; never guess.
+    if (!cfg.escalate && checks.filter((m) => /^CHECK: DISAGREE/.test(m.content) && !failedCheck(m.content)).length >= 2) {
+      return { status: 200, body: { reply: disagreementReply(messages.slice(qStart)), sources: [], added, remainingToday: rl.remaining } };
+    }
     try { out = await think(deps, messages, { final: n === MAX_MODEL_CALLS - 1, strong }); }
     catch (e) {
       if ((e.trail || []).some((t) => isAllocationError(t))) return { status: 429, body: { error: { code: "rate_limited", message: "ScouterBot's free daily AI allowance is used up. It resets at 00:00 UTC.", scope: "global", retryAfterSeconds: secondsToReset(now()) } } };
@@ -370,4 +374,37 @@ export function agreedReading(questionMessages) {
     }
   }
   return reading;
+}
+
+/** "N row(s)\nheader\nrow..." (tab separated) -> a small Markdown table (at most `max` rows). */
+export function resultTable(block, max = 15) {
+  const lines = String(block || "").split("\n").filter((l) => l && !/^\(/.test(l));
+  if (!lines.length) return "_(no result)_";
+  if (/^0 rows/.test(lines[0])) return "_No rows._";
+  if (!/row\(s\)$/.test(lines[0])) return lines[0];
+  const [count, head, ...rows] = lines;
+  const cells = (l) => `| ${l.split("\t").map((c) => c.replace(/\|/g, "/")).join(" | ")} |`;
+  const out = [cells(head), `|${head.split("\t").map(() => "---").join("|")}|`, ...rows.slice(0, max).map(cells)];
+  if (rows.length > max) out.push(`\n_…and ${rows.length - max} more (${count})_`);
+  return out.join("\n");
+}
+
+/** Built by the server (no model): the reading and both results of the last disagreeing check. */
+export function disagreementReply(questionMessages) {
+  const tools = questionMessages.filter((m) => m.role === "tool" && m.name === "query_unit_data_checked" && /^CHECK: DISAGREE/.test(m.content));
+  const last = tools[tools.length - 1];
+  let reading = "";
+  for (const m of questionMessages) if (m.role === "assistant" && m.tool_calls) for (const c of m.tool_calls) {
+    if (c.id === (last && last.tool_call_id)) { try { reading = String(JSON.parse(c.function.arguments || "{}").interpretation || ""); } catch { /* ignore */ } }
+  }
+  const body = String((last && last.content) || "");
+  const a = (/QUERY A RESULT:\n([\s\S]*?)\nQUERY B RESULT:/.exec(body) || [])[1] || "";
+  const b = (/QUERY B RESULT:\n([\s\S]*)$/.exec(body) || [])[1] || "";
+  return [
+    "**I could not confirm an exact answer, so I am not going to guess.**",
+    reading ? `I read your question as: _${reading.slice(0, 300)}_` : "",
+    "Two independent checks of your records gave different results. That usually means the question can be read two ways:",
+    "**Check A**", resultTable(a), "**Check B**", resultTable(b),
+    "Which one matches what you meant? You can also rephrase the question (for example, say whether you mean requirements not recorded at all, or recorded but waiting for approval).",
+  ].filter(Boolean).join("\n\n");
 }

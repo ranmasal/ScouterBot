@@ -302,6 +302,7 @@ async function askAgent(text) {
   let histLeft = state.agentHist.length; // earlier-chat messages at the front, which may be trimmed
   let sources = [];
   let usedTroop = false;
+  const steps = []; // what the agent tried, shown if it cannot finish
   for (let round = 0; round < AGENT_ROUNDS; round++) {
     setBusy(true, round ? 'Thinking it through…' : 'Thinking…');
     // Near the server's limits (80 messages, 140,000 characters)? The leader decides: new chat, or leave out the
@@ -319,6 +320,15 @@ async function askAgent(text) {
     const res = await agent(state.cfg.backendUrl, { installId: state.cfg.installId, messages, sources });
     if (typeof res.remainingToday === 'number') setRemaining(res.remainingToday);
     messages = [...messages, ...(res.added || [])];
+    for (const m of res.added || []) {
+      if (m.role === 'assistant' && m.tool_calls) for (const c of m.tool_calls) {
+        let a = {}; try { a = JSON.parse(c.function.arguments || '{}'); } catch { /* ignore */ }
+        steps.push(c.function.name === 'query_unit_data_checked' ? `Checked your records, reading the question as: ${show(String(a.interpretation || '').slice(0, 200))}`
+          : c.function.name === 'search_official_guides' ? `Searched the official guides for "${String(a.query || '').slice(0, 80)}"`
+          : c.function.name === 'get_official_requirements' ? `Looked up the official requirements of ${String(a.item || '').slice(0, 60)}` : `Used ${c.function.name}`);
+      }
+      if (m.role === 'user' && /^\(ScouterBot check:/.test(m.content)) steps.push(`ScouterBot sent an answer back: ${m.content.replace(/^\(ScouterBot check:\s*/, '').slice(0, 120)}…`);
+    }
     sources = Array.isArray(res.sources) ? res.sources : sources;
     if (!res.toolCalls) {
       const reply = String(res.reply || '');
@@ -336,7 +346,7 @@ async function askAgent(text) {
         try { a = JSON.parse(call.arguments || '{}'); } catch { /* ignore */ }
         const lib = await unitLibrary(text);
         if (!lib) content = 'The leader declined to open Scoutbook Plus, so the unit records are not available.';
-        else { usedTroop = true; setBusy(true, 'Checking your unit’s records two ways…'); content = checkedLookup(lib, a); }
+        else { usedTroop = true; setBusy(true, 'Checking your unit’s records two ways…'); content = checkedLookup(lib, a); steps.push(`  → ${show(content.split('\n')[0])}`); }
       } else if (call.name === 'query_unit_data') {
         setBusy(false);
         let a = {};
@@ -386,7 +396,8 @@ async function askAgent(text) {
       messages.push({ role: 'tool', tool_call_id: call.id, name: call.name, content });
     }
   }
-  addBot('I could not finish working that out. Could you ask it a little more simply?', [], 'agent');
+  // Never a silent failure: show what was tried, so the leader (and the developer) can see where it went wrong.
+  addBot(`I could not finish working that out in ${AGENT_ROUNDS} steps, so I am not going to guess. Here is what I tried:\n\n${steps.map((s) => (s.startsWith('  →') ? `   ${s.trim()}` : `- ${s}`)).join('\n') || '- (nothing completed)'}\n\nTry asking it in a narrower way (one badge, one rank or one Scout), or tell me which reading you meant.`, [], 'agent');
 }
 
 async function send(text) {
