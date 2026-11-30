@@ -153,3 +153,9 @@ test("'I will run another query' without a tool call is sent back once", async (
   assert.equal(r.body.reply, "Here is the list.");
   assert.ok(r.body.added.some((m) => m.role === "user" && /did not call a tool/.test(m.content)));
 });
+
+test("long questions with many lookup rounds are accepted (up to MAX_MESSAGES)", () => {
+  const msgs = [{ role: "user", content: "q" }];
+  for (let i = 0; i < 30; i++) msgs.push({ role: "assistant", content: "", tool_calls: [{ id: `c${i}`, type: "function", function: { name: "query_unit_data", arguments: "{}" } }] }, { role: "tool", tool_call_id: `c${i}`, name: "query_unit_data", content: "1 row(s)\nn\n1" });
+  assert.ok(validateConversation(msgs)); // 61 messages
+});

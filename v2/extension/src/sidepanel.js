@@ -285,10 +285,15 @@ async function askAgent(text) {
   addUser(text);
   $('input').value = '';
   let messages = [...state.agentHist, { role: 'user', content: masking.masked }];
+  let histLeft = state.agentHist.length; // earlier-chat messages at the front, which may be trimmed
   let sources = [];
   let usedTroop = false;
   for (let round = 0; round < AGENT_ROUNDS; round++) {
     setBusy(true, round ? 'Thinking it through…' : 'Thinking…');
+    // Stay inside the server's limits (80 messages, 140,000 characters): drop the oldest earlier-chat turns first;
+    // the current question and its lookups are never trimmed.
+    const size = (m) => m.reduce((a, x) => a + String(x.content || '').length + 200, 0);
+    while (histLeft > 0 && (messages.length > 76 || size(messages) > 120000)) { messages = messages.slice(2); histLeft -= 2; }
     const res = await agent(state.cfg.backendUrl, { installId: state.cfg.installId, messages, sources });
     if (typeof res.remainingToday === 'number') setRemaining(res.remainingToday);
     messages = [...messages, ...(res.added || [])];

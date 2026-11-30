@@ -54,12 +54,14 @@ export const TOOLS = [
 const BROWSER_TOOLS = new Set(["query_unit_data", "query_unit_data_checked", "read_current_page"]);
 const MAX_MODEL_CALLS = 10; // the last one must answer (no tools offered)   // per request
 const MAX_TOTAL_CHARS = 140000;
+export const MAX_MESSAGES = 80;
 
 const bad = (m) => ({ status: 400, body: { error: { code: "bad_request", message: m } } });
 
 /** Validate the client-held conversation. Only user / assistant / tool roles; the system prompt is always ours. */
 export function validateConversation(msgs) {
-  if (!Array.isArray(msgs) || !msgs.length || msgs.length > 24) return null;
+  // Each lookup round adds an assistant message, tool results and sometimes a check note, so a question can run long.
+  if (!Array.isArray(msgs) || !msgs.length || msgs.length > MAX_MESSAGES) return null;
   const out = [];
   let total = 0;
   for (const m of msgs) {
