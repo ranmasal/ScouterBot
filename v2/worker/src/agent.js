@@ -283,7 +283,10 @@ export async function handleAgent(deps, b, ip) {
       // "[SOURCE 3]" / "[Source 3]" -> "[3]" so citations link to the source list.
       const { text } = sanitizeCitations(out.text.replace(/\[\s*source\s+(\d{1,2})\s*\]/gi, "[$1]"), sources.map((s) => s.id));
       const cited = new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1])));
-      return { status: 200, body: { reply: text, sources: sources.filter((s) => cited.has(s.id)), added, remainingToday: rl.remaining } };
+      // The leader always sees how the question was read: the interpretation from the last agreed self-check.
+      const reading = agreedReading(messages.slice(qStart));
+      const reply = reading && !/how i read this/i.test(text) ? `**How I read this:** ${reading}\n\n${text}` : text;
+      return { status: 200, body: { reply, sources: sources.filter((s) => cited.has(s.id)), added, remainingToday: rl.remaining } };
     }
     const assistant = { role: "assistant", content: out.text, tool_calls: out.calls };
     messages.push(assistant); added.push(assistant);
@@ -353,4 +356,18 @@ export function ungroundedNumbers(answer, questionMessages) {
   for (const m of text.matchAll(/(\d{1,4})(?:\.\d+)?\s?%/g)) claimed.add(m[1]);
   for (const m of text.matchAll(/\b(\d{1,4})\s+(?:of\s+(?:them|those|these|\d+)|scouts?|requirements?|merit\s+badges?|badges?|awards?|ranks?|items?|people|youth)\b/gi)) claimed.add(m[1]);
   return [...claimed].filter((x) => !known.has(x));
+}
+
+/** The interpretation the model gave with its last query_unit_data_checked call whose result said CHECK: AGREE. */
+export function agreedReading(questionMessages) {
+  const agreed = new Set(questionMessages.filter((m) => m.role === "tool" && m.name === "query_unit_data_checked" && /^CHECK: AGREE/.test(m.content)).map((m) => m.tool_call_id));
+  let reading = null;
+  for (const m of questionMessages) {
+    if (m.role !== "assistant" || !m.tool_calls) continue;
+    for (const c of m.tool_calls) {
+      if (c.function.name !== "query_unit_data_checked" || !agreed.has(c.id)) continue;
+      try { const r = String(JSON.parse(c.function.arguments || "{}").interpretation || "").trim(); if (r) reading = r.slice(0, 400); } catch { /* ignore */ }
+    }
+  }
+  return reading;
 }

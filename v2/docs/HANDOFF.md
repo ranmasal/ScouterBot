@@ -4,6 +4,8 @@
 
 Later on 2026-11-29: D40 self-checking (two independent queries compared by code, Llama escalation on disagreement), next_step and pct_ columns in rank_readiness, numbers-must-come-from-lookups check. Re-test pending (budget): "Do we have any Scouts that have all requirements for their rank approved and are waiting for a Scoutmasters Conference?" (expect S1), "Eagle-required not started except our Eagle" (expect 295 rows, 25 Scouts), ready for board (S3), completed rank requirements awaiting approval, counselor-approved badges (S5 Cooking, S6 Swimming). Measure neurons per question before more building.
 
+D41 (2026-11-29 evening): requirement_progress for merit badges and awards (the rank treatment, finally applied to badges/awards), server-side "How I read this" from the agreed check, tool requests written as text are run, 80-message limit with the leader asked before any history is left out. Retest also: "Can you list the Scouts who need to complete requirement 8 for the Communication Merit Badge?" -> S3, S6, S7, S14, S22 (S8: completed, awaiting approval).
+
 (Original 2026-11-28 notes follow.)
 
 Paused on purpose: Cloudflare's free Workers AI allowance (10,000 neurons/day) ran out at about 05:00 UTC on

@@ -7,6 +7,7 @@ import { buildModel, SB_RANKS, normReq, FINAL_STEP } from '../advancement/model.
 import { RANK_REQS } from '../advancement/rank-reqs.js';
 import { AWARD_PROGRAMS } from './award-programs.js';
 import { MERIT_BADGES, AWARDS } from './catalog.js';
+import { ITEM_REQS } from './item-reqs.js';
 
 const CUB_RANKS = ['Lion Rank', 'Tiger Rank', 'Bobcat Rank', 'Wolf Rank', 'Bear Rank', 'Webelos Rank', 'Arrow of Light Rank'];
 const CUB_WORDS = /\bcub scout|webelos|arrow of light|bobcat|whittling chip|\blion\b|\btiger\b|\((?:wolf|bear|lion|tiger)\)|- (?:wolf|bear|lion|tiger|webelos)\b|grades [1-5]-[1-5]|supernova|\bnova\b/i;
@@ -64,7 +65,12 @@ rank_readiness(scout TEXT, current_rank TEXT, rank TEXT, rank_order INT, is_next
 WHAT THE STATUSES MEAN (Scoutbook's own terms): 'completed' = marked complete and WAITING FOR APPROVAL; it does not count yet. 'approved' = verified; only approved counts as done. 'started' = some requirements recorded but the item is not completed. 'not started' / 'not recorded' = nothing entered. So "completed requirements waiting to be approved" = status 'completed'.
 APPROVAL RULES: Rank requirements (Scout through Eagle) count when a unit leader approves them. Merit badges need both the counselor's and a unit leader's approval; 'counselor approved' = the counselor signed off and a leader still has to approve. The export holds approval dates, not who approved.
 EAGLE SCOUT: the Eagle board of review and the rank approval do not happen in Scoutbook. The unit submits the completed Eagle Scout Application to the council office; only after the council approves does Scoutbook show Eagle as approved/recorded (then it is awarded from "To Award" on the unit roster). An Eagle conference or board that shows 'completed' is normal while the council process is under way; do not call it an approval the unit leader can give.
-WHERE TO LOOK: status of a badge, award or rank per Scout (approved / started / not started, Eagle-required) -> item_progress. Readiness for a conference or board -> rank_readiness. Individual requirements of a rank -> rank_progress. Requirement rows as recorded (any item) -> requirements.
+requirement_progress(scout TEXT, category TEXT -- 'merit_badge' | 'award', item TEXT, version TEXT, requirement TEXT -- official number like '8', '1a', '10(a)',
+  option_group TEXT, options_needed INT -- set when the requirement is one option of "Do N of the following" (group = parent number), description TEXT -- start of the official text,
+  status TEXT -- 'approved' | 'completed' | 'not recorded')
+  -- every official requirement of every merit badge and award a Scout has STARTED but not finished (status started / completed / counselor approved in item_progress), with that Scout's status on it.
+  -- "Who still needs (to complete) requirement X of item Y" = rows with status 'not recorded' (nothing entered yet); "waiting to be approved" = 'completed'. Option requirements: a group is done when options_needed of its options are approved.
+WHERE TO LOOK: status of a badge, award or rank per Scout (approved / started / not started, Eagle-required) -> item_progress. Readiness for a conference or board -> rank_readiness. Individual requirements of a rank -> rank_progress. Individual requirements of a merit badge or award in progress -> requirement_progress. Requirement rows as recorded (any item) -> requirements.
 Link tables by scout: e.g. what Scouts who are currently Life have earned = earned e JOIN scouts s ON s.scout = e.scout WHERE s.current_rank = 'Life'.`;
 
 // Matches catalog names to export names: "Totin' Chip (2024)" ~ "Totin' Chip", "World Conservation Award v2016 (Scouts BSA)"
@@ -163,6 +169,33 @@ export function advancementTables(csvText) {
     for (const a of AWARDS) add('award', a, 'Scouts BSA', itemKey(a));
     for (const [k, p] of mine) if (!used.has(k)) items.push([code, p.category, p.item, p.program, null, null, statusOf(p), p.approved, p.completed, p.last]);
   }
+  // D41: every official requirement of every merit badge and award a Scout has started (not yet approved), with the
+  // Scout's status on it, so "who still needs requirement 8 of Communication" is a direct filter (ranks: rank_progress).
+  const reqKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const textKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const recs = new Map(); // code|category|catalog key -> [{key, text, status}]
+  for (const r of reqs) {
+    const [code, , category, item, req, , , status] = r;
+    if (category !== 'merit_badge' && category !== 'award') continue;
+    const k = `${code}|${category}|${resolve(category, itemKey(item))}`;
+    if (!recs.has(k)) recs.set(k, []);
+    recs.get(k).push({ key: reqKey(req), text: textKey(req), status });
+  }
+  const itemProgress = [];
+  const best = (list) => (list.some((x) => x.status === 'approved') ? 'approved' : list.length ? 'completed' : 'not recorded');
+  for (const row of items) {
+    const [code, category, item, , , , status] = row;
+    if ((category !== 'merit_badge' && category !== 'award') || !['started', 'completed', 'counselor approved'].includes(status)) continue;
+    const def = ITEM_REQS[category] && ITEM_REQS[category][item];
+    if (!def) continue;
+    const mine = recs.get(`${code}|${category}|${itemKey(item)}`) || [];
+    for (const q of def.r) {
+      if (!q.n) continue; // unnumbered intro lines are not requirements
+      const qk = reqKey(q.n), qt = textKey(q.t).slice(0, 30);
+      const hits = mine.filter((x) => (qk && x.key === qk) || (category === 'award' && qt && (x.text.startsWith(qt) || (x.text.length >= 15 && qt.startsWith(x.text.slice(0, 30))))));
+      itemProgress.push([code, category, item, def.v, q.n, q.g || null, q.k || null, q.t, best(hits)]);
+    }
+  }
   // Readiness summary per Scout per rank not yet held (built from rank_progress rows).
   const readiness = [];
   const byKey = new Map();
@@ -183,7 +216,7 @@ export function advancementTables(csvText) {
     const [total, appr, comp] = [r[5], r[6], r[7]];
     r.push(total ? Math.round((100 * appr) / total) : 0, total ? Math.round((100 * (appr + comp)) / total) : 0);
   }
-  return { scouts, earned, reqs, progress, items, readiness, codeOf, nameOf, model };
+  return { scouts, earned, reqs, progress, items, readiness, itemProgress, codeOf, nameOf, model };
 }
 
 const READ_ONLY = /^\s*(?:with|select)\b/i;
@@ -197,6 +230,7 @@ export function createLibrary(SQL) {
           CREATE TABLE earned (scout TEXT, program TEXT, category TEXT, item TEXT, version TEXT, date_completed TEXT, status TEXT, counselor_approved_date TEXT, leader_approved_date TEXT, awarded_date TEXT);
           CREATE TABLE requirements (scout TEXT, program TEXT, category TEXT, item TEXT, requirement TEXT, version TEXT, date_completed TEXT, status TEXT, counselor_approved_date TEXT, leader_approved_date TEXT);
           CREATE TABLE item_progress (scout TEXT, category TEXT, item TEXT, program TEXT, eagle_required INT, mb_category TEXT, status TEXT, requirements_approved INT, requirements_completed INT, last_activity TEXT);
+          CREATE TABLE requirement_progress (scout TEXT, category TEXT, item TEXT, version TEXT, requirement TEXT, option_group TEXT, options_needed INT, description TEXT, status TEXT);
           CREATE TABLE rank_readiness (scout TEXT, current_rank TEXT, rank TEXT, rank_order INT, is_next_rank INT, requirements INT, approved INT, completed INT, not_recorded INT, open_before_final INT, conference TEXT, board TEXT, next_step TEXT, pct_approved INT, pct_approved_or_completed INT);
           CREATE TABLE rank_progress (scout TEXT, rank TEXT, rank_order INT, version TEXT, requirement TEXT, description TEXT, final_step INT, status TEXT);`);
   const loaded = new Map(); // report -> { at: Date, rows }
@@ -208,8 +242,8 @@ export function createLibrary(SQL) {
     loaded,
     loadAdvancements(csvText, pulledAt = new Date()) {
       const t = advancementTables(csvText);
-      db.run('DELETE FROM scouts; DELETE FROM earned; DELETE FROM requirements; DELETE FROM rank_progress; DELETE FROM item_progress; DELETE FROM rank_readiness;');
-      insert('scouts', t.scouts, 3); insert('earned', t.earned, 10); insert('requirements', t.reqs, 10); insert('item_progress', t.items, 10); insert('rank_progress', t.progress, 8); insert('rank_readiness', t.readiness, 15);
+      db.run('DELETE FROM scouts; DELETE FROM earned; DELETE FROM requirements; DELETE FROM rank_progress; DELETE FROM item_progress; DELETE FROM rank_readiness; DELETE FROM requirement_progress;');
+      insert('scouts', t.scouts, 3); insert('earned', t.earned, 10); insert('requirements', t.reqs, 10); insert('item_progress', t.items, 10); insert('rank_progress', t.progress, 8); insert('rank_readiness', t.readiness, 15); insert('requirement_progress', t.itemProgress, 9);
       loaded.set('advancements', { at: pulledAt, rows: t.earned.length + t.reqs.length });
       return t;
     },

@@ -171,3 +171,12 @@ test("a tool request written as text (with \' escapes) becomes a real call", asy
   const out = readModelOutput({ response: raw });
   assert.equal(out.text, ""); assert.equal(out.calls[0].function.name, "query_unit_data_checked");
 });
+
+test("answers about the unit start with the interpretation from the agreed self-check", async () => {
+  const convo = [{ role: "user", content: "Who still needs requirement 8 of Communication?" },
+    { role: "assistant", content: "", tool_calls: [{ id: "k1", type: "function", function: { name: "query_unit_data_checked", arguments: JSON.stringify({ interpretation: "Scouts who started Communication with requirement 8 not recorded", sql_a: "x", sql_b: "y" }) } }] },
+    { role: "tool", tool_call_id: "k1", name: "query_unit_data_checked", content: "CHECK: AGREE (both list the same 5 Scouts)\nRESULT (query A; query B matched):\n5 row(s)\nscout\nS3\nS6\nS7\nS14\nS22" }];
+  const d = deps([say("S3, S6, S7, S14 and S22.")]);
+  const r = await handleAgent(d, body(convo), "ip");
+  assert.match(r.body.reply, /^\*\*How I read this:\*\* Scouts who started Communication with requirement 8 not recorded/);
+});

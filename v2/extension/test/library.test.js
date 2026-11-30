@@ -95,3 +95,20 @@ test('rank_readiness: conference vs board readiness from approved requirements o
   assert.match(r, /\n0\tnot recorded\tnot recorded\t1$/, r);
   assert.match(lib.query("SELECT next_step FROM rank_readiness WHERE scout = 'S1' AND rank = 'Tenderfoot'"), /\nscoutmaster conference$/);
 });
+
+test('requirement_progress: official merit badge requirements for badges in progress, incl. not recorded', { skip: !existsSync(vendor) }, async () => {
+  const file = (n) => new URL('../vendor/sqljs/' + n, import.meta.url);
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', '__dirname', readFileSync(file('sql-wasm.js'), 'utf8'))(mod, mod.exports, req, '.');
+  const SQL = await mod.exports({ wasmBinary: readFileSync(file('sql-wasm.wasm')) });
+  const lib = createLibrary(SQL);
+  lib.loadAdvancements([H,
+    '1,Alex,Avery,Communication Merit Badge Requirements,3,2014,03/01/2026,True,False',
+    '1,Alex,Avery,Communication Merit Badge Requirements,8,2014,03/02/2026,False,False',
+    '2,Blake,Brown,Communication Merit Badge Requirements,3,2014,03/01/2026,True,False',
+  ].join('\n'));
+  const st = (s) => lib.query(`SELECT status FROM requirement_progress WHERE scout = '${s}' AND item = 'Communication' AND requirement = '8'`).split('\n')[2];
+  assert.equal(st('S1'), 'completed');
+  assert.equal(st('S2'), 'not recorded');
+  assert.match(lib.query("SELECT options_needed FROM requirement_progress WHERE scout = 'S1' AND item = 'Communication' AND requirement = '1a'"), /\n1$/);
+});
