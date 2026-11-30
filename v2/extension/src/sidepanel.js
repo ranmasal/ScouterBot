@@ -166,6 +166,20 @@ function askTroopConsent() {
   });
 }
 
+// The chat is near the length the server accepts: the leader chooses. Resolves 'new' | 'drop'.
+function askLongChat() {
+  return new Promise((resolve) => {
+    const box = $('longchat');
+    box.hidden = false;
+    box.scrollIntoView({ block: 'center' });
+    const done = (v) => { box.hidden = true; $('longchat-new').removeEventListener('click', a); $('longchat-drop').removeEventListener('click', b); resolve(v); };
+    const a = () => done('new'), b = () => done('drop');
+    $('longchat-new').addEventListener('click', a);
+    $('longchat-drop').addEventListener('click', b);
+    $('longchat-new').focus();
+  });
+}
+
 async function troopData(fresh) {
   if (!fresh && state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS) return state.adv;
   const r = await pullAdvancementExport((m) => setBusy(true, m));
@@ -290,10 +304,18 @@ async function askAgent(text) {
   let usedTroop = false;
   for (let round = 0; round < AGENT_ROUNDS; round++) {
     setBusy(true, round ? 'Thinking it through…' : 'Thinking…');
-    // Stay inside the server's limits (80 messages, 140,000 characters): drop the oldest earlier-chat turns first;
-    // the current question and its lookups are never trimmed.
+    // Near the server's limits (80 messages, 140,000 characters)? The leader decides: new chat, or leave out the
+    // earliest earlier-chat turns. Nothing is dropped without asking. The current question is never cut.
     const size = (m) => m.reduce((a, x) => a + String(x.content || '').length + 200, 0);
-    while (histLeft > 0 && (messages.length > 76 || size(messages) > 120000)) { messages = messages.slice(2); histLeft -= 2; }
+    const tooBig = () => messages.length > 76 || size(messages) > 120000;
+    if (tooBig()) {
+      if (histLeft <= 0) { addBot('This question needed more back-and-forth than ScouterBot can send at once. Please ask it in smaller parts (for example one rank or one Scout at a time).', [], 'agent'); return; }
+      setBusy(false);
+      const choice = await askLongChat();
+      if (choice === 'new') { newChat(); $('input').value = text; showNotice('Started a new chat. Your question is back in the box: press Send to ask it again.'); return; }
+      while (histLeft > 0 && tooBig()) { messages = messages.slice(2); histLeft -= 2; }
+      setBusy(true, 'Thinking…');
+    }
     const res = await agent(state.cfg.backendUrl, { installId: state.cfg.installId, messages, sources });
     if (typeof res.remainingToday === 'number') setRemaining(res.remainingToday);
     messages = [...messages, ...(res.added || [])];

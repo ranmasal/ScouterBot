@@ -67,7 +67,9 @@ export function friendlyMessage(code, serverMsg, retry) {
     case 'rate_limited': return serverMsg && /allowance|capacity/i.test(serverMsg) ? `${serverMsg} (about ${formatRetry(retry).replace(/^in /, '')} from now)` : `You have reached today's question limit. Try again ${formatRetry(retry)}.`;
     case 'not_ready': return 'The knowledge base is not loaded yet. The owner needs to run the crawler/ingest first.';
     case 'unauthorized': return 'The backend refused this request.';
-    case 'bad_request': return `The backend could not accept that request${serverMsg ? ': ' + serverMsg : '.'}`;
+    case 'bad_request':
+      if (/too large|missing or too large/i.test(serverMsg || '')) return "This chat has reached ScouterBot's length limit. Start a New chat (top of the panel) and ask again.";
+      return `The backend could not accept that request${serverMsg ? ': ' + serverMsg : '.'}`;
     default: return serverMsg ? String(serverMsg).slice(0, 200) : 'The assistant had a problem answering. Please try again in a moment.';
   }
 }
