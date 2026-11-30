@@ -159,3 +159,15 @@ test("long questions with many lookup rounds are accepted (up to MAX_MESSAGES)",
   for (let i = 0; i < 30; i++) msgs.push({ role: "assistant", content: "", tool_calls: [{ id: `c${i}`, type: "function", function: { name: "query_unit_data", arguments: "{}" } }] }, { role: "tool", tool_call_id: `c${i}`, name: "query_unit_data", content: "1 row(s)\nn\n1" });
   assert.ok(validateConversation(msgs)); // 61 messages
 });
+
+test("a tool request written as text (with \' escapes) becomes a real call", async () => {
+  const { textToolCall } = await import("../src/agent.js");
+  const raw = `{"type": "function", "name": "query_unit_data_checked", "parameters": {"interpretation": "x", "sql_a": "SELECT scout FROM requirements WHERE item = \'Communication\'", "sql_b": "SELECT 1"}}`;
+  const c = textToolCall(raw);
+  assert.equal(c.function.name, "query_unit_data_checked");
+  assert.match(JSON.parse(c.function.arguments).sql_a, /item = 'Communication'/);
+  assert.equal(textToolCall("Ten Scouts {not json}"), null);
+  assert.equal(textToolCall('{"name": "delete_everything", "parameters": {}}'), null);
+  const out = readModelOutput({ response: raw });
+  assert.equal(out.text, ""); assert.equal(out.calls[0].function.name, "query_unit_data_checked");
+});

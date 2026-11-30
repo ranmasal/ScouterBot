@@ -97,7 +97,30 @@ export function readModelOutput(res) {
     if (typeof args !== "string") args = JSON.stringify(args || {});
     return { id: typeof t.id === "string" ? t.id : `call_${Date.now()}_${i}`, type: "function", function: { name: String(fn.name || ""), arguments: args } };
   }).filter((t) => t.function.name);
+  // Some models (Llama in plain-turn mode) write the tool request as text, e.g.
+  // {"type": "function", "name": "query_unit_data_checked", "parameters": {...}}. Treat that as a real call.
+  if (!calls.length && text) {
+    const asCall = textToolCall(text);
+    if (asCall) return { text: "", calls: [asCall] };
+  }
   return { text, calls };
+}
+
+const TOOL_NAMES = new Set(TOOLS.map((t) => t.function.name));
+/** A tool request written as JSON text (possibly with invalid \' escapes or around prose) -> a call, else null. */
+export function textToolCall(text) {
+  const s = String(text);
+  const a = s.indexOf("{"), b = s.lastIndexOf("}");
+  if (a < 0 || b <= a || !/"name"\s*:/.test(s)) return null;
+  let o = null;
+  for (const candidate of [s.slice(a, b + 1), s.slice(a, b + 1).replace(/\\'/g, "'")]) {
+    try { o = JSON.parse(candidate); break; } catch { /* try the next form */ }
+  }
+  if (!o || typeof o !== "object") return null;
+  const name = o.name || (o.function && o.function.name);
+  if (!TOOL_NAMES.has(name)) return null;
+  const params = o.parameters || o.arguments || (o.function && (o.function.parameters || o.function.arguments)) || {};
+  return { id: `call_${Date.now()}_t`, type: "function", function: { name, arguments: typeof params === "string" ? params : JSON.stringify(params) } };
 }
 
 const withTimeout = (p, ms) => new Promise((resolve, reject) => {
