@@ -43,6 +43,13 @@ decisions are D1-D42 in `docs/DESIGN.md`.
 
 - Scout names never leave the browser. The Worker sees codes (S1...); names are restored only on screen.
 - The Worker never logs message content, page text or history.
+- **The GitHub repo is public.** Never put a Scout's or leader's name in any file, doc, test or commit message: use
+  Scout codes (S1...) or made-up names. Exports and trajectories are git-ignored; keep it that way.
+
+## Git
+
+- Commit each finished piece of work and push it to GitHub (`origin`); the leader wants everything versioned there.
+- Before pushing, scan what is going up for names (roster names from the export, checked locally).
 
 ## Environment
 
