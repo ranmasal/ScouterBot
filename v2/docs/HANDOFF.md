@@ -8,7 +8,10 @@ lookups (~6), stopped and showed both readings (3), never looked (2), found then
 Fixes since, all deployed (Worker 3a53d340) and pushed: apostrophe hint in SQL errors; a lookup repeated twice ends
 the loop; one name per award in every table (`export_item` keeps Scoutbook's text); Court of Honor truth per the
 leader (no Cub Scout items; Eagle + Palms of a Scout whose Eagle is still to present belong to his own Eagle COH);
-`--regrade` re-scores saved runs without AI. **Next:** (1) re-run the baseline questions after these fixes (cost
+`--regrade` re-scores saved runs without AI. **Decided later that day:** replace the agent layer (not the rest of
+v2) with purpose-built tools: design in `docs/AGENT-V3-DESIGN.md`, to be built alongside v2 and judged by the eval
+and held-out questions (leader to approve the design's four decisions first). The steps below were the plan before
+that decision: (1) re-run the baseline questions after these fixes (cost
 stated and approved first; about 150 neurons per answer, 300-500 for hard ones); (2) the "is it the model?"
 comparison on a small set; (3) then decide on purpose-built tools for common questions (the model picks the tool;
 code answers exactly) vs. free-form SQL. Open: held-out questions from the leader; "Jonathan" is another name for
