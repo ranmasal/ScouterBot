@@ -1,4 +1,18 @@
-# ScouterBot v2: session handoff (updated 2026-12-07)
+# ScouterBot v2: session handoff (updated 2026-12-07, evening)
+
+**Latest (2026-12-07 evening):** first measured baseline: run `20261207-175342` (core x 3 reps, today's export
+`Troop2020B_Advancement_20261207.csv`): **17/37 graded = 46%** (reps 29-53%), pass^3 4/15, 5,655 neurons, 8 answers
+skipped at the budget (finish with `--resume 20261207-175342` and the same export). Failure causes from the saved
+trajectories: both self-check queries agreeing on the same misreading (~8), SQL friction and repeated identical
+lookups (~6), stopped and showed both readings (3), never looked (2), found then dropped while writing (2).
+Fixes since, all deployed (Worker 3a53d340) and pushed: apostrophe hint in SQL errors; a lookup repeated twice ends
+the loop; one name per award in every table (`export_item` keeps Scoutbook's text); Court of Honor truth per the
+leader (no Cub Scout items; Eagle + Palms of a Scout whose Eagle is still to present belong to his own Eagle COH);
+`--regrade` re-scores saved runs without AI. **Next:** (1) re-run the baseline questions after these fixes (cost
+stated and approved first; about 150 neurons per answer, 300-500 for hard ones); (2) the "is it the model?"
+comparison on a small set; (3) then decide on purpose-built tools for common questions (the model picks the tool;
+code answers exactly) vs. free-form SQL. Open: held-out questions from the leader; "Jonathan" is another name for
+S22 in the Advancement History report but not in the export. Run cost reality: answers take 10-200 s each.
 
 **2026-12-07:** Basecamp review (`docs/RECOMMENDATIONS-basecamp.md`) steps 1-2 done. `CLAUDE.md` holds the project
 rules; `.claude/hooks/` test every JS edit and block OneDrive installs and live AI commands without
