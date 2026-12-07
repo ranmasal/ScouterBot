@@ -21,15 +21,17 @@ import { grade, selfTest, summarize } from './unit-grade.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const flagValues = new Set(['--only', '--worker', '--origin', '--reps', '--questions'].map((k) => opt(k)).filter(Boolean));
+const flagValues = new Set(['--only', '--worker', '--origin', '--reps', '--questions', '--resume'].map((k) => opt(k)).filter(Boolean));
 const csvPath = args.find((a) => !a.startsWith('--') && !flagValues.has(a));
 const here = (p) => new URL(p, import.meta.url);
 const HISTORY = here('./runs.jsonl');
 const DEFAULT_NEURONS_PER_Q = 150; // used only until a measured run exists
 
+// A resumed run appends a new line for the whole run; the earlier, partial line of that run is then superseded.
 function history() {
   if (!existsSync(HISTORY)) return [];
-  return readFileSync(HISTORY, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const all = readFileSync(HISTORY, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  return all.filter((r, i) => !all.slice(i + 1).some((later) => later.runId === r.runId));
 }
 function printHistory(n = 8) {
   const h = history().slice(-n);
@@ -59,13 +61,27 @@ const exportInfo = { file: basename(csvPath), sha: createHash('sha256').update(c
 
 const qFile = opt('--questions') ? new URL(opt('--questions'), `file:///${process.cwd().replace(/\\/g, '/')}/`) : here('./unit-questions.json');
 const qset = JSON.parse(readFileSync(qFile, 'utf8'));
-const only = opt('--only') ? new Set(opt('--only').split(',')) : null;
+// --resume <run id>: finish a run that stopped early (budget, allowance, refusal). Answers already graded are kept and
+// not paid for again; only skipped and errored (question, rep) pairs run. Needs the same export as the original run.
+const resumeId = opt('--resume');
+const prior = resumeId ? JSON.parse(readFileSync(here(`./runs/${resumeId}/summary.json`), 'utf8')) : null;
+if (prior && prior.export.sha !== exportInfo.sha) { console.error(`Not resumed: run ${resumeId} used export ${prior.export.file} (${prior.export.sha}); this is ${exportInfo.file} (${exportInfo.sha}). Answers from different data cannot be mixed.`); process.exit(2); }
+const priorIds = prior ? new Set(prior.results.map((r) => r.id)) : null;
+const only = opt('--only') ? new Set(opt('--only').split(',')) : priorIds;
 const set = qset.questions.filter((q) => !only || only.has(q.id));
 const split = qset.split || basename(String(qFile.pathname || qFile)).replace(/\.json$/, '');
-const reps = Math.max(1, Math.min(10, Number(opt('--reps')) || 1));
+const reps = Math.max(1, Math.min(10, Number(opt('--reps')) || (prior ? prior.reps : 1)));
+const kept = new Map((prior ? prior.results : []).filter((r) => ['PASS', 'FAIL', 'ASKED'].includes(r.result)).map((r) => [`${r.id}|${r.rep}`, r]));
 
 if (args.includes('--truth')) {
   for (const q of set) {
+    if (q.readings) {
+      for (const [name, sql] of Object.entries(q.readings)) {
+        const r = rows(sql).map((x) => [x[0], Number(x[1])]).sort((a, b) => b[1] - a[1]);
+        console.log(`${q.id.padEnd(22)} ${name}: ${r.slice(0, 8).map(([c, s]) => `${c} ${s}`).join(', ')}${r.length > 8 ? ' …' : ''}`);
+      }
+      continue;
+    }
     if (!q.truth) { console.log(`${q.id.padEnd(22)} (policy: ${q.patterns.join(' | ')})`); continue; }
     const r = rows(q.truth).map((x) => x.join(' '));
     console.log(`${q.id.padEnd(22)} ${r.length} row(s): ${r.slice(0, 30).join(', ')}${r.length > 30 ? ' …' : ''}`);
@@ -80,10 +96,12 @@ if (args.includes('--selftest')) {
   process.exit(st.problems.length ? 1 : 0);
 }
 
-const measured = history().filter((r) => r.neurons && r.graded + r.errors > 0);
-const perQ = measured.length ? Math.round(measured.reduce((a, r) => a + r.neurons, 0) / measured.reduce((a, r) => a + r.graded + r.errors, 0)) : DEFAULT_NEURONS_PER_Q;
-const estimate = perQ * set.length * reps;
-const estimateLine = `${set.length} question(s) x ${reps} rep(s) at about ${perQ} neurons each (${measured.length ? `average of ${measured.length} past run(s)` : 'a guess: no measured run yet'}) = about ${estimate} neurons. Free allowance: 10,000 a day.`;
+// Neurons per answered question (errors are refused before any AI call, so they cost nothing and are not counted).
+const measured = history().filter((r) => r.neurons && r.graded > 0);
+const perQ = measured.length ? Math.round(measured.reduce((a, r) => a + r.neurons, 0) / measured.reduce((a, r) => a + r.graded, 0)) : DEFAULT_NEURONS_PER_Q;
+const toRun = set.length * reps - [...kept.keys()].filter((k) => set.some((q) => k.startsWith(q.id + '|'))).length;
+const estimate = perQ * toRun;
+const estimateLine = `${prior ? `Resuming ${resumeId}: ${toRun} of ${set.length * reps} answers still to get, ` : ''}${set.length} question(s) x ${reps} rep(s) at about ${perQ} neurons each (${measured.length ? `average of ${measured.length} past run(s)` : 'a guess: no measured run yet'}) = about ${estimate} neurons. Free allowance: 10,000 a day.`;
 if (args.includes('--estimate')) { console.log(estimateLine); process.exit(0); }
 
 // ---- live run ----
@@ -96,7 +114,7 @@ if (st.problems.length) { console.error(`Not run: the graders are unsound (run -
 
 const worker = opt('--worker') || 'https://scouterbot.scouterbot.workers.dev';
 const origin = opt('--origin') || 'chrome-extension://ghicmmeoggijcobelkfdelehkdjgmogj';
-const runId = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
+const runId = resumeId || new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
 const dir = here(`./runs/${runId}/`);
 mkdirSync(here(`./runs/${runId}/trajectories/`), { recursive: true });
 
@@ -125,8 +143,10 @@ const results = []; // { id, category, rep, result, why, neurons, seconds }
 let spent = 0, stopWhy = null, unmetered = false;
 for (let rep = 1; rep <= reps; rep++) {
   for (const q of set) {
+    const done = kept.get(`${q.id}|${rep}`);
+    if (done) { results.push(done); console.log(`${done.result.padEnd(5)} r${rep} ${q.id.padEnd(22)}   (kept from the earlier part of this run)`); continue; }
     const nextCost = Math.max(perQ, ...results.filter((r) => r.neurons).map((r) => r.neurons));
-    if (!stopWhy && spent + nextCost > budget) stopWhy = `budget: ${Math.round(spent)} of ${budget} neurons used; the next question could cost about ${Math.round(nextCost)}`;
+    if (!stopWhy && spent + nextCost > budget) stopWhy = `budget: ${Math.round(spent)} of ${budget} neurons used; the next question could cost about ${Math.round(nextCost)}. Finish later with --resume ${runId}`;
     if (stopWhy) { results.push({ id: q.id, category: q.category, rep, result: 'SKIP', why: stopWhy }); continue; }
     const t0 = Date.now();
     let rec;
@@ -141,7 +161,9 @@ for (let rep = 1; rep <= reps; rep++) {
       if (!(e instanceof PlumbingError)) throw e;
       rec = { id: q.id, category: q.category, rep, result: 'ERROR', why: `${e.kind} (${e.status}): ${e.message}`, seconds: Math.round((Date.now() - t0) / 1000) };
       appendFileSync(new URL('errors.jsonl', dir), JSON.stringify({ ...rec, kind: e.kind, status: e.status }) + '\n');
-      if (e.kind === 'allowance') stopWhy = 'Cloudflare free allowance used up';
+      // Any refusal stops the run: every later question would be refused too (and still count toward the daily limits).
+      if (e.kind === 'allowance') stopWhy = `Cloudflare free allowance used up; finish later with --resume ${runId}`;
+      else if (e.kind === 'rate_limited') stopWhy = `the Worker refused (${e.message}); finish later with --resume ${runId}`;
     }
     results.push(rec);
     console.log(`${rec.result.padEnd(5)} r${rep} ${q.id.padEnd(22)} ${String(rec.seconds).padStart(3)} s ${String(rec.neurons ?? '-').padStart(6)} n  ${rec.why}`);
@@ -162,7 +184,7 @@ const perCategory = Object.fromEntries(cats.map((c) => { const g = graded.filter
 
 console.log(`\n${split}: ${passN}/${graded.length} graded answers passed${passRate === null ? '' : ` = ${Math.round(passRate * 100)}% (+/- about ${noise} points from noise alone${spread ? `; reps ranged ${spread}` : ''})`}`);
 console.log(`pass@${reps} (right at least once): ${Object.values(perQuestion).filter((p) => p.passAtK).length}/${set.length}   pass^${reps} (right every time): ${Object.values(perQuestion).filter((p) => p.passHatK).length}/${set.length}`);
-console.log(`asked ${graded.filter((r) => r.result === 'ASKED').length}, errors ${results.filter((r) => r.result === 'ERROR').length} (not in the rate), skipped ${results.filter((r) => r.result === 'SKIP').length}, neurons ${Math.round(spent)}${unmetered ? ' (some not reported)' : ''}`);
+console.log(`asked ${graded.filter((r) => r.result === 'ASKED').length}, errors ${results.filter((r) => r.result === 'ERROR').length} (not in the rate), skipped ${results.filter((r) => r.result === 'SKIP').length}, neurons ${Math.round(spent)}${prior ? ` this part (${Math.round(spent + (prior.neurons || 0))} for the whole run)` : ''}${unmetered ? ' (some not reported)' : ''}`);
 if (stopWhy) console.log(`Stopped early: ${stopWhy}`);
 console.log('\nBy category:');
 for (const [c, v] of Object.entries(perCategory)) console.log(`  ${c.padEnd(14)} ${v.pass}/${v.graded}`);
@@ -170,7 +192,9 @@ for (const [c, v] of Object.entries(perCategory)) console.log(`  ${c.padEnd(14)}
 const summary = { runId, at: new Date().toISOString(), split, worker, export: exportInfo, reps, questions: set.length, graded: graded.length, pass: passN,
   passRate, spread, passAtK: Object.values(perQuestion).filter((p) => p.passAtK).length, passHatK: Object.values(perQuestion).filter((p) => p.passHatK).length,
   asked: graded.filter((r) => r.result === 'ASKED').length, errors: results.filter((r) => r.result === 'ERROR').length, skipped: results.filter((r) => r.result === 'SKIP').length,
-  neurons: unmetered ? null : Math.round(spent), stopped: stopWhy, perCategory, perQuestion };
+  // A resumed run's cost is the earlier part plus this part, so the history shows what the whole run cost.
+  neurons: unmetered || (prior && prior.neurons === null) ? null : Math.round(spent + (prior ? prior.neurons : 0)), stopped: stopWhy,
+  resumed: prior ? (prior.resumed || 0) + 1 : 0, perCategory, perQuestion };
 writeFileSync(new URL('summary.json', dir), JSON.stringify({ ...summary, results }, null, 1));
 appendFileSync(HISTORY, JSON.stringify(summary) + '\n');
 printHistory();

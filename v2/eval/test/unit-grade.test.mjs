@@ -40,6 +40,23 @@ test('ASKED is recognised, and summarize keeps errors and skips out of pass@k / 
   assert.equal(summarize([{ result: 'ERROR' }]).passAtK, null);
 });
 
+test('closest: passes either fair reading exactly, fails a skipped closer Scout or an excluded one', () => {
+  const rows = fake({
+    P: [['S1', '75'], ['S2', '97'], ['S3', '89'], ['S4', '81']],   // percent approved
+    L: [['S1', '-2'], ['S2', '-1'], ['S3', '-1'], ['S4', '-5']],   // steps left (negative: fewer is closer)
+    X: [['S9']],
+    'SELECT scout, current_rank FROM scouts': [['S1', 'Star'], ['S2', 'Second Class'], ['S3', 'First Class'], ['S4', 'Scout'], ['S9', 'Life']],
+  });
+  const q = { check: 'closest', rank_claims: true, readings: { percent: 'P', steps: 'L' }, excluded: 'X' };
+  assert.equal(grade(q, 'S2, S3, S4.', rows).result, 'PASS');            // percent top 3
+  assert.equal(grade(q, 'S2 and S3, then S1.', rows).result, 'PASS');    // steps left top 3
+  assert.equal(grade(q, 'S2, S3, S4, S1.', rows).result, 'PASS');        // all, in either reading
+  assert.equal(grade(q, 'S2, S3 and S9.', rows).result, 'FAIL');         // an excluded Life Scout
+  assert.equal(grade(q, 'S2, S3, S4. S1 is a Life Scout.', rows).result, 'FAIL'); // false rank claim
+  assert.equal(grade(q, 'S2.', rows).result, 'FAIL');                   // only one
+  assert.equal(grade(q, 'S2, S3, S4. Life Scouts working on Eagle (S9) are left out.', rows).result, 'PASS');
+});
+
 test('null answers include wrong Scouts and a wrong number that is not an accepted one', () => {
   const rows = fake({ T: [['5']], A: [['6']] });
   const wrong = nullReplies({ check: 'number', truth: 'T', also_ok: 'A' }, rows, ALL).find(([n]) => n === 'wrong-number')[1];

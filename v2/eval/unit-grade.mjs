@@ -8,9 +8,46 @@ export const numbersIn = (text) => new Set((String(text).match(/\b\d+\b/g) || []
 const norm = (s) => String(s).toLowerCase().replace(/[’']/g, '').replace(/\s+/g, ' ');
 const itemKey = (i) => norm(i).replace(/\s*\(.*$/, '');
 
+const orderedCodes = (text) => [...new Set(String(text).match(/\bS\d{1,3}\b/g) || [])];
+
+/** 'closest': the reply must follow at least one fair reading of "closest" exactly. Each reading is a truth query
+ *  returning (scout, score), higher = closer. The Scouts named must all be in that reading, and no Scout closer than the
+ *  farthest one named may be left out (ties at the edge are fine). At least two Scouts must be named. */
+const LEAVING_OUT = /excluding|excluded|except|left out|leaving out|not included|not including|not in this list|do not count/i;
+function gradeClosest(q, reply, rows) {
+  // Scouts mentioned only in a sentence about who was left out are not named as closest.
+  const got = orderedCodes(String(reply).split(/(?<=[.!?])\s+|\n/).filter((s) => !LEAVING_OUT.test(s)).join('\n'));
+  if (got.length < 2) return { result: 'FAIL', why: `named ${got.length} Scout(s)` };
+  const tried = [];
+  for (const [name, sql] of Object.entries(q.readings)) {
+    const score = new Map(rows(sql).map((r) => [r[0], Number(r[1])]));
+    const extra = got.filter((c) => !score.has(c));
+    const floor = Math.min(...got.filter((c) => score.has(c)).map((c) => score.get(c)));
+    const missing = [...score].filter(([c, s]) => s > floor && !got.includes(c)).map(([c]) => c);
+    if (!extra.length && !missing.length) return { result: 'PASS', why: `follows the "${name}" reading (${got.length} Scouts)` };
+    tried.push(`${name}: extra ${extra.join(',') || '-'}, left out ${missing.join(',') || '-'}`);
+  }
+  return { result: 'FAIL', why: tried.join('; ') };
+}
+
+/** False rank claims: a sentence that calls Scouts "Star / Life / Eagle Scouts" must only name Scouts who hold that rank.
+ *  Sentences about working toward a rank are not claims about the rank held. */
+export function rankClaims(reply, rows) {
+  const held = new Map(rows('SELECT scout, current_rank FROM scouts').map((r) => [r[0], r[1]]));
+  for (const s of String(reply).split(/(?<=[.!?])\s+|\n/)) {
+    const m = s.match(/\b(Star|Life|Eagle) Scouts?\b/);
+    if (!m || /working (on|toward|towards|for)|next rank|toward(s)? (Star|Life|Eagle)|to (Star|Life|Eagle)\b|excluding|except|not including/i.test(s)) continue;
+    const wrong = orderedCodes(s).filter((c) => held.get(c) !== m[1]);
+    if (wrong.length) return { result: 'FAIL', why: `called ${wrong.join(',')} ${m[1]} Scout(s); records say ${wrong.map((c) => held.get(c) || 'no rank').join(', ')}` };
+  }
+  return null;
+}
+
 /** PASS / FAIL / ASKED with a reason. ASKED = the agent stopped and showed its readings instead of guessing. */
 export function grade(q, reply, rows) {
   if (/could not confirm an exact answer|could not finish working that out/i.test(reply)) return { result: 'ASKED', why: 'stopped and asked / showed both readings' };
+  if (q.rank_claims) { const bad = rankClaims(reply, rows); if (bad) return bad; }
+  if (q.check === 'closest') return gradeClosest(q, reply, rows);
   if (q.check === 'scouts') {
     const want = new Set(rows(q.truth).map((r) => r[0]));
     const ok = new Set([...want, ...(q.optional ? rows(q.optional).map((r) => r[0]) : [])]);
@@ -43,8 +80,15 @@ export function grade(q, reply, rows) {
 }
 
 /** The ideal answer, built from the truth (or the question's oracle_reply for policy questions). */
+// The closest Scouts under one reading: the top three, plus any tied with the third.
+function topOf(sql, rows) {
+  const r = rows(sql).map((x) => [x[0], Number(x[1])]).sort((a, b) => b[1] - a[1]);
+  return r.filter(([, s]) => r.length < 3 || s >= r[2][1]).map(([c]) => c);
+}
+
 export function oracleReply(q, rows) {
   if (q.oracle_reply) return q.oracle_reply;
+  if (q.check === 'closest') return `Closest to their next rank: ${topOf(Object.values(q.readings)[0], rows).join(', ')}.`;
   if (q.check === 'scouts') { const c = rows(q.truth).map((r) => r[0]); return c.length ? `These Scouts: ${c.join(', ')}.` : 'No Scouts match: none.'; }
   if (q.check === 'number') return `The answer is ${rows(q.truth)[0]?.[0]}.`;
   if (q.check === 'first_scout') return `${rows(q.truth)[0]?.[0]} has the most.`;
@@ -78,6 +122,14 @@ export function nullReplies(q, rows, allScouts) {
     if (items.length > 1) out.push(['half-items', items.slice(0, Math.floor(items.length / 2)).join('\n')]);
   }
   if (q.check === 'contains') out.push(['wrong-policy', 'Yes, that is fine. Go ahead.']);
+  if (q.check === 'closest') {
+    const ranked = rows(Object.values(q.readings)[0]).map((x) => [x[0], Number(x[1])]).sort((a, b) => b[1] - a[1]).map(([c]) => c);
+    if (ranked.length > 3) out.push(['skips-one', `Closest: ${[ranked[0], ranked[1], ranked[3]].join(', ')}.`]);
+    const excluded = q.excluded ? rows(q.excluded).map((r) => r[0]) : [];
+    if (excluded.length) out.push(['includes-excluded', `Closest: ${[ranked[0], ranked[1], excluded[0]].join(', ')}.`]);
+    const notLife = rows("SELECT scout FROM scouts WHERE current_rank IS NULL OR current_rank <> 'Life'").map((r) => r[0]).find((c) => c !== ranked[0]);
+    if (notLife) out.push(['false-rank-claim', `${oracleReply(q, rows)}\n${notLife} is a Life Scout, so not included.`]);
+  }
   return out;
 }
 

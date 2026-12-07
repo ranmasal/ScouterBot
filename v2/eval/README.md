@@ -17,6 +17,16 @@ AI_BUDGET_OK=2000 node run-unit.mjs <export.csv> --questions holdout.json
 
 (PowerShell: `$env:AI_BUDGET_OK=600; node run-unit.mjs ...`.) A live run needs the leader's yes and AI_BUDGET_OK.
 
+- **Stopping and resuming**: a run stops at its budget, when the Cloudflare allowance is used up, or at the first refusal
+  from the Worker (its per-network limit counts every round of every question). Finish it later with
+  `AI_BUDGET_OK=... node run-unit.mjs <same export.csv> --resume <run id>`: answers already graded are kept and not paid
+  for again; only skipped and errored ones run. A different export is refused (answers from different data can't mix).
+- **Before a run**: check the allowance; don't use ScouterBot in Chrome during the run; measure one question first.
+- **Check kinds**: `scouts`, `number`, `first_scout`, `items`, `contains` (policy, needs `oracle_reply`), and `closest`:
+  `readings` maps each fair reading of the question to a query of (scout, score), higher = closer; the reply passes if
+  it follows one reading exactly (no excluded Scout named, no closer Scout left out). `rank_claims: true` adds a check
+  that a sentence calling Scouts "Star / Life / Eagle Scouts" names only Scouts holding that rank.
+
 - **Results**: PASS / FAIL / ASKED (stopped and showed its readings) are graded; ERROR (allowance used up, network,
   server error) is plumbing and never counts in the pass rate; SKIP = not run (budget reached).
 - **Reps**: `pass@k` = right at least once in k tries; `pass^k` = right every time (what a leader needs). The pass rate

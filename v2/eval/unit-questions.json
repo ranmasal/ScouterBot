@@ -10,6 +10,12 @@
       "truth": "SELECT scout FROM rank_readiness WHERE is_next_rank = 1 AND next_step = 'scoutmaster conference'" },
     { "id": "ready_bor", "category": "readiness", "q": "Who is ready for a board of review?", "check": "scouts",
       "truth": "SELECT scout FROM rank_readiness WHERE is_next_rank = 1 AND next_step = 'board of review'" },
+    { "id": "closest_not_life", "category": "readiness", "q": "Which Scouts are closest to their next rank, excluding Life Scouts working on Eagle Scout?", "check": "closest", "rank_claims": true,
+      "readings": {
+        "percent approved": "SELECT scout, pct_approved FROM rank_readiness WHERE is_next_rank = 1 AND (current_rank IS NULL OR current_rank <> 'Life') AND approved > 0",
+        "steps left": "SELECT scout, approved - requirements FROM rank_readiness WHERE is_next_rank = 1 AND (current_rank IS NULL OR current_rank <> 'Life') AND approved > 0"
+      },
+      "excluded": "SELECT scout FROM scouts WHERE current_rank = 'Life'" },
     { "id": "pct50", "category": "counts", "q": "How many scouts are at least 50% completed for their rank requirements?", "check": "number",
       "truth": "SELECT COUNT(*) FROM rank_readiness WHERE is_next_rank = 1 AND pct_approved >= 50",
       "also_ok": "SELECT COUNT(*) FROM rank_readiness WHERE is_next_rank = 1 AND pct_approved_or_completed >= 50" },

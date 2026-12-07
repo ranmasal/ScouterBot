@@ -34,11 +34,12 @@ const LIVE = [
   [/api\.cloudflare\.com\/client\/v4\/accounts\/[^\s"']*\/ai\/run/i, 'a direct Workers AI REST call'],
   [/\bwrangler\s+ai\s+(run|generate)/i, 'a wrangler AI run'],
   [/scouterbot[\w.-]*\.workers\.dev\/api\/(agent|chat|troop|interpret)\b/i, 'a call to the live Worker\'s AI routes'],
-  [/\brun-unit\.mjs\b(?![^;&|\n]*--(truth|selftest|estimate|history)\b)/i, 'eval/run-unit.mjs without --truth / --selftest / --estimate / --history (live agent run)'],
-  [/\brun-interpret\.mjs\b/i, 'eval/run-interpret.mjs (live run)'],
-  [/\beval[\\/]run\.mjs\b|\bnode\s+run\.mjs\b/i, 'eval/run.mjs (live run)'],
-  [/RUN-ME-(eval|deploy-and-test)\.cmd/i, 'a RUN-ME script that runs the live eval'],
-  [/\b(stump|agentlive[\w-]*|speed)\.mjs\b/i, 'a scratch live-test script'],
+  // Scripts count only when run with node (reading or searching a file that mentions them is fine).
+  [/\bnode\s[^;&|\n]*\brun-unit\.mjs\b(?![^;&|\n]*--(truth|selftest|estimate|history)\b)/i, 'eval/run-unit.mjs without --truth / --selftest / --estimate / --history (live agent run)'],
+  [/\bnode\s[^;&|\n]*\brun-interpret\.mjs\b/i, 'eval/run-interpret.mjs (live run)'],
+  [/\bnode\s+(?:[^;&|\n]*?[\s\\/])?run\.mjs\b/i, 'eval/run.mjs (live run)'],
+  [/(^|[\s;&|"'\\/])(call\s+|\.\\)?RUN-ME-(eval|deploy-and-test)\.cmd/i, 'a RUN-ME script that runs the live eval'],
+  [/\bnode\s[^;&|\n]*\b(stump|agentlive[\w-]*|speed)\.mjs\b/i, 'a scratch live-test script'],
 ];
 if (!approved) {
   const hit = LIVE.find(([re]) => re.test(cmd));
