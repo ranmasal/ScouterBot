@@ -31,6 +31,20 @@ test("agent: runs the guide search itself and cites only real sources", async ()
   assert.equal(d.seen[0].tools.length, 5);
 });
 
+test("agent: a lookup repeated word for word twice ends the loop; the next call must answer (eval: 10 repeats, ~500 neurons)", async () => {
+  const sql = { sql: "SELECT item FROM item_progress WHERE item LIKE '%Totin%'" };
+  const convo = [{ role: "user", content: "Who hasn't earned their Totin' Chip?" },
+    { role: "assistant", content: "", tool_calls: [{ id: "c0", type: "function", function: { name: "query_unit_data", arguments: JSON.stringify(sql) } }] },
+    { role: "tool", tool_call_id: "c0", name: "query_unit_data", content: "1 row(s)\nitem\nTotin' Chip (2024)" }];
+  const d = deps([call("query_unit_data", sql), call("query_unit_data", sql), say("I could not finish checking the records for this question, so I am not going to guess."), call("query_unit_data", sql)]);
+  const r = await handleAgent(d, body(convo), "ip");
+  assert.equal(r.status, 200);
+  assert.ok(!r.body.toolCalls, "no repeat goes back to the browser");
+  assert.equal(d.seen.length, 3, "two repeats, then one final call");
+  assert.equal(d.seen[2].tools, undefined, "the final call offers no tools");
+  assert.match(d.seen[2].messages.at(-1).content, /no more lookups are possible/);
+});
+
 test("agent: browser tools go back to the extension, then the answer comes from the returned data", async () => {
   const d = deps([call("query_unit_data", { sql: "SELECT scout FROM scouts" })]);
   const r1 = await handleAgent(d, body([{ role: "user", content: "How are we doing?" }]), "ip");

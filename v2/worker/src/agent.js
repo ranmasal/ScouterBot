@@ -221,6 +221,9 @@ export async function handleAgent(deps, b, ip) {
   const done = new Set(convo.filter((m) => m.role === "assistant" && m.tool_calls).flatMap((m) => m.tool_calls.map((c) => `${c.function.name}|${String(c.function.arguments).toLowerCase().replace(/\s+/g, " ")}`)));
 
   let nudged = false, nudgedPolicy = false, nudgedEmpty = false, nudgedNumbers = false, nudgedPromise = false;
+  // Word-for-word repeats of a lookup already made (eval 2026-12-07: the same query asked 10 times in one question,
+  // ~500 neurons). The first repeat gets "you already ran this"; after the second, the next call must answer.
+  let repeats = 0;
   for (let n = 0; n < MAX_MODEL_CALLS; n++) {
     let out;
     // The current question starts at the leader's last message (ScouterBot's own check notes are not the leader).
@@ -235,7 +238,7 @@ export async function handleAgent(deps, b, ip) {
     if (!cfg.escalate && checks.filter((m) => /^CHECK: DISAGREE/.test(m.content) && !failedCheck(m.content)).length >= 2) {
       return { status: 200, body: { reply: disagreementReply(messages.slice(qStart)), sources: [], added, remainingToday: rl.remaining } };
     }
-    try { out = await think(deps, messages, { final: n === MAX_MODEL_CALLS - 1, strong }); }
+    try { out = await think(deps, messages, { final: n === MAX_MODEL_CALLS - 1 || repeats >= 2, strong }); }
     catch (e) {
       if ((e.trail || []).some((t) => isAllocationError(t))) return { status: 429, body: { error: { code: "rate_limited", message: "ScouterBot's free daily AI allowance is used up. It resets at 00:00 UTC.", scope: "global", retryAfterSeconds: secondsToReset(now()) } } };
       return { status: 502, body: { error: { code: "upstream", message: "The AI model did not answer. Please try again.", diag: { step: n, tools: added.filter((m) => m.tool_calls).flatMap((m) => m.tool_calls.map((c) => c.function.name)), trail: e.trail || [], contextChars: messages.reduce((a, m) => a + String(m.content || '').length, 0) } } } }; }
@@ -299,6 +302,7 @@ export async function handleAgent(deps, b, ip) {
     const browser = [];
     for (const c of out.calls.filter((x) => BROWSER_TOOLS.has(x.function.name))) {
       if (done.has(keyOf(c))) {
+        repeats++;
         const tm = { role: "tool", tool_call_id: c.id, name: c.function.name, content: "You already ran exactly this; its result is above. Use it, run a different query, or answer." };
         messages.push(tm); added.push(tm);
       } else { done.add(keyOf(c)); browser.push(c); }
@@ -306,7 +310,7 @@ export async function handleAgent(deps, b, ip) {
     for (const c of out.calls.filter((x) => !BROWSER_TOOLS.has(x.function.name))) {
       let content = "Unknown tool.";
       const key = `${c.function.name}|${String(c.function.arguments).toLowerCase().replace(/\s+/g, " ")}`;
-      if (done.has(key)) content = "You already made exactly this lookup; its results are above. Use them, try different words, or answer.";
+      if (done.has(key)) { repeats++; content = "You already made exactly this lookup; its results are above. Use them, try different words, or answer."; }
       else if (c.function.name === "get_official_requirements") {
         let item = "";
         try { item = String(JSON.parse(c.function.arguments || "{}").item || ""); } catch { /* ignore */ }

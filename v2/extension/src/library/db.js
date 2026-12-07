@@ -255,7 +255,14 @@ export function createLibrary(SQL) {
       const bare = q.replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, '""');
       if (!READ_ONLY.test(bare) || FORBIDDEN.test(bare) || bare.includes(';')) return 'Only one read-only SELECT (or WITH ... SELECT) query is allowed.';
       let res;
-      try { res = db.exec(q); } catch (e) { return `SQL error: ${String(e.message || e).slice(0, 200)}. Check the table and column names in the schema and try again.`; }
+      try { res = db.exec(q); } catch (e) {
+        const msg = String(e.message || e).slice(0, 200);
+        // Names like Totin' Chip break a quoted value unless the apostrophe is doubled; say so plainly (seen in the eval).
+        const oddQuotes = (q.match(/'/g) || []).length % 2 === 1; // an apostrophe inside a quoted name leaves an odd count
+        const quote = /syntax error|unrecognized token|incomplete input/i.test(msg) && (oddQuotes || /[A-Za-z]'[A-Za-z]/.test(q))
+          ? " A name that contains an apostrophe must have it doubled inside the quotes, for example item = 'Totin'' Chip'." : "";
+        return `SQL error: ${msg}.${quote} Check the table and column names in the schema and try again.`;
+      }
       const recheck = '\n(An empty or zero result often means the query is wrong: re-check the joins and filters before concluding there is nothing.)';
       if (!res.length) return '0 rows.' + recheck;
       if (res[0].values.length === 1 && res[0].values[0].length === 1 && res[0].values[0][0] === 0) return `1 row(s)\n${res[0].columns[0]}\n0${recheck}`;

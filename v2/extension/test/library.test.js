@@ -36,6 +36,10 @@ test('library: codes only, items and requirements apart, read-only', { skip: !ex
   assert.match(lib.query("SELECT status FROM earned WHERE item = 'First Aid'"), /to present/);
   assert.match(lib.query("SELECT COUNT(*) FROM requirements"), /\n1$/);
   assert.match(lib.query('DELETE FROM earned'), /Only one read-only/);
+  // An unescaped apostrophe in a name gets a plain hint (the eval saw the model loop on this).
+  assert.match(lib.query("SELECT scout FROM earned WHERE item = 'Totin' Chip (2024)'"), /SQL error: .*apostrophe must have it doubled/);
+  assert.doesNotMatch(lib.query('SELECT nope FROM earned'), /apostrophe/);
+  assert.match(lib.query("SELECT scout FROM earned WHERE item = 'Totin'' Chip (2024)'"), /row\(s\)/);
 });
 
 test('rank_progress: official requirements of ranks not yet held, with status; quoted ; is allowed', { skip: !existsSync(vendor) }, async () => {
