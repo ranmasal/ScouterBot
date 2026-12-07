@@ -101,6 +101,8 @@ async function route(request, env, deps, url) {
       const j = await readJson(request, 400_000);
       if (j.error) return reply(400, errorBody("bad_request", j.error));
       const r = await handleAgent(deps, j.value, request.headers.get("cf-connecting-ip") || "unknown");
+      // Neurons this request used (a number only, no content), so the eval can report cost per question.
+      if (r.body && typeof r.body === "object" && deps.ai && Number.isFinite(deps.ai.spent)) r.body.neurons = Math.round(deps.ai.spent * 10) / 10;
       const extra = r.status === 429 ? { "retry-after": String(r.body.error.retryAfterSeconds) } : {};
       return reply(r.status, r.body, extra);
     }

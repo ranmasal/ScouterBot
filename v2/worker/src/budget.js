@@ -29,7 +29,8 @@ export function neuronsFor(model, input, res) {
 
 /** Wrap env.AI so every run() adds its neurons to today's counter (recorded after the response, never blocking it). */
 export function meteredAi(ai, store, now, waitUntil) {
-  return {
+  const metered = {
+    spent: 0, // neurons recorded by this wrapper so far (one wrapper per request): reported back to the eval
     async run(model, input, opts) {
       const p = ai.run(model, input, opts);
       // Billing continues even if the caller gives up (timeouts), so a plain answer is recorded whenever it arrives:
@@ -44,9 +45,11 @@ export function meteredAi(ai, store, now, waitUntil) {
       return res;
     },
   };
+  return metered;
   function record(model, input, res) {
       try {
         const n = neuronsFor(model, input, res);
+        metered.spent += n;
         const p = store.addUsage(utcDay(now()), NEURON_KEY, n).catch(() => {});
         if (waitUntil) waitUntil(p);
       } catch { /* metering never breaks an answer */ }

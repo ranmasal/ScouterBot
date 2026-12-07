@@ -34,7 +34,8 @@ decisions are D1-D42 in `docs/DESIGN.md`.
   question before a full run.
 - A hook (`.claude/hooks/guard-installs-and-ai.mjs`) blocks live AI commands unless the command carries
   `AI_BUDGET_OK=<neurons>`. Add that only after the leader approved that run and its cost.
-- Free checks first: `node eval/run-unit.mjs <export.csv> --truth`, the unit tests, the session library in Node.
+- Free checks first: `node eval/run-unit.mjs <export.csv> --truth` / `--selftest` / `--estimate`, the unit tests,
+  the session library in Node. Live eval runs: see `eval/README.md`.
 - Do not change the embed model (`@cf/baai/bge-base-en-v1.5`), the Vectorize index (768 dimensions, cosine), chunk
   IDs or their hashing.
 

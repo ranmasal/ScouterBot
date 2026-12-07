@@ -20,6 +20,8 @@ test("metered AI records spend, and the limiter blocks once the neuron budget is
   const ai = meteredAi({ run: async () => ({ response: "ok", usage: { prompt_tokens: 2e5, completion_tokens: 0 } }) }, store, () => new Date("2026-11-28T03:00:00Z"));
   await ai.run("@cf/zai-org/glm-4.7-flash", { messages: [] });
   assert.equal(store.m.get("gn"), 1100);
+  await ai.run("@cf/zai-org/glm-4.7-flash", { messages: [] });
+  assert.equal(ai.spent, 2200, "the wrapper keeps this request's own total, reported to the eval");
   const cfg = { dailyCap: 100, ipDailyCap: 100, globalDailyCap: 0, neuronBudget: 1000 };
   const r = await checkAndConsume({ store, now: new Date("2026-11-28T03:00:00Z"), installId: "install-1234", ipHash: "h", cfg });
   assert.equal(r.ok, false); assert.equal(r.scope, "global");

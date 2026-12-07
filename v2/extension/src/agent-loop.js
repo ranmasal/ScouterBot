@@ -1,0 +1,62 @@
+// The agent's conversation loop, shared by the side panel and the eval runner (eval/run-unit.mjs), so the eval
+// measures exactly what leaders use. The Worker is stateless: each round posts the anonymized conversation, gets back
+// the messages it added, and either a reply or tool calls that run here (on the leader's computer).
+// No DOM, no chrome.* here: the caller supplies post() (the network call), runTool() (the browser tools) and,
+// optionally, beforeRound() (size checks that may ask the leader) and onRound() (progress display).
+import { checkedLookup } from './library/db.js';
+
+export const AGENT_ROUNDS = 8;
+
+/** Run one question. Returns { reply, messages, sources, trace, neurons, rounds } or { exhausted: true, ... } when the
+ *  rounds ran out, or { stopped, ... } when beforeRound stopped it. Network errors from post() are thrown. */
+export async function runAgentLoop({ post, messages, sources = [], runTool, beforeRound, onRound, rounds = AGENT_ROUNDS }) {
+  const trace = []; // one entry per round: what the Worker added, and what each tool returned (for saved trajectories)
+  let neurons = 0, metered = true;
+  for (let round = 0; round < rounds; round++) {
+    if (beforeRound) {
+      const r = await beforeRound(messages, round);
+      if (r && r.stop) return { stopped: r.stop, messages, sources, trace, neurons: metered ? neurons : null, rounds: round };
+      if (r && r.messages) messages = r.messages;
+    }
+    const res = await post({ messages, sources });
+    if (Number.isFinite(res.neurons)) neurons += res.neurons; else metered = false;
+    const added = Array.isArray(res.added) ? res.added : [];
+    messages = [...messages, ...added];
+    sources = Array.isArray(res.sources) ? res.sources : sources;
+    const step = { round, added, neurons: Number.isFinite(res.neurons) ? res.neurons : null, results: [] };
+    trace.push(step);
+    if (onRound) onRound(res, step);
+    if (!res.toolCalls) return { reply: String(res.reply || ''), messages, sources, trace, neurons: metered ? neurons : null, rounds: round + 1 };
+    for (const call of res.toolCalls) {
+      let args = {};
+      try { args = JSON.parse(call.arguments || '{}'); } catch { /* the tool sees empty arguments and says so */ }
+      const content = await runTool(call, args);
+      step.results.push({ name: call.name, args, content });
+      messages = [...messages, { role: 'tool', tool_call_id: call.id, name: call.name, content }];
+    }
+  }
+  return { exhausted: true, reply: null, messages, sources, trace, neurons: metered ? neurons : null, rounds };
+}
+
+/** The two session-library tools, identical in the side panel and the eval. Returns null for other tools. */
+export function unitLibraryTool(lib, name, args) {
+  if (name === 'query_unit_data_checked') return checkedLookup(lib, args); // D40: two queries compared by code
+  if (name === 'query_unit_data') return lib.query(String((args && args.sql) || ''));
+  return null;
+}
+
+/** One line per thing the agent tried this round, for the "here is what I tried" message. show() restores names. */
+export function describeRound(added, show = (s) => s) {
+  const out = [];
+  for (const m of added) {
+    if (m.role === 'assistant' && m.tool_calls) for (const c of m.tool_calls) {
+      let a = {};
+      try { a = JSON.parse(c.function.arguments || '{}'); } catch { /* ignore */ }
+      out.push(c.function.name === 'query_unit_data_checked' ? `Checked your records, reading the question as: ${show(String(a.interpretation || '').slice(0, 200))}`
+        : c.function.name === 'search_official_guides' ? `Searched the official guides for "${String(a.query || '').slice(0, 80)}"`
+        : c.function.name === 'get_official_requirements' ? `Looked up the official requirements of ${String(a.item || '').slice(0, 60)}` : `Used ${c.function.name}`);
+    }
+    if (m.role === 'user' && /^\(ScouterBot check:/.test(m.content)) out.push(`ScouterBot sent an answer back: ${m.content.replace(/^\(ScouterBot check:\s*/, '').slice(0, 120)}…`);
+  }
+  return out;
+}

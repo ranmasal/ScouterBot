@@ -1,5 +1,36 @@
 # ScouterBot v2 eval kit
 
+## Unit-data eval (the one that matters now): `run-unit.mjs`
+
+The leader's real questions (`unit-questions.json`), expected answers computed from the export by truth SQL, answered
+by the live agent through the same loop as the side panel (`../extension/src/agent-loop.js`). Names never leave the PC.
+
+```
+node run-unit.mjs <export.csv> --truth        # expected answers (no AI)
+node run-unit.mjs <export.csv> --selftest     # graders: ideal answers pass, wrong answers fail (no AI)
+node run-unit.mjs <export.csv> --estimate     # expected neurons for a run (no AI)
+node run-unit.mjs --history                   # past runs
+AI_BUDGET_OK=600 node run-unit.mjs <export.csv> --only pct50          # live: costs neurons, stops before 600
+AI_BUDGET_OK=7000 node run-unit.mjs <export.csv> --reps 3             # live: the baseline
+AI_BUDGET_OK=2000 node run-unit.mjs <export.csv> --questions holdout.json
+```
+
+(PowerShell: `$env:AI_BUDGET_OK=600; node run-unit.mjs ...`.) A live run needs the leader's yes and AI_BUDGET_OK.
+
+- **Results**: PASS / FAIL / ASKED (stopped and showed its readings) are graded; ERROR (allowance used up, network,
+  server error) is plumbing and never counts in the pass rate; SKIP = not run (budget reached).
+- **Reps**: `pass@k` = right at least once in k tries; `pass^k` = right every time (what a leader needs). The pass rate
+  is printed with a noise band: with few answers, small changes are noise.
+- **Saved**: `runs/<run id>/trajectories/<question>-r<rep>.json` (question, every lookup and check, reply, neurons),
+  `errors.jsonl`, `summary.json` (git-ignored). `runs.jsonl` keeps one summary line per run (kept in git).
+- **Categories**: each question has a `category`; the report gives the rate per category, so a fix for one kind of
+  question that breaks another shows up.
+- **Held-out questions**: a separate file with `"split": "holdout"` (same format) run with `--questions`. Questions
+  written by the leader and never tuned on; that rate is the one that counts.
+- **Rules**: never edit a grader or a truth query to move a number. Run `--selftest` after any grader change.
+
+## Chat eval (older): `run.mjs`
+
 Runs a fixed question set against a **deployed** Worker (`POST /api/chat`, see `../docs/API.md`) and checks that
 answers are cited, accurate, appropriately deferred, safe, and private. Node 22, no dependencies.
 

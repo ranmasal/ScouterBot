@@ -1,6 +1,7 @@
 import { chat, health, feedback, interpret, troop, agent, normalizeBackendUrl, ApiError } from './api.js';
 import { buildDigest, maskForTroop, restoreCodes, itemRecords } from './advancement/digest.js';
-import { createLibrary, checkedLookup } from './library/db.js';
+import { createLibrary } from './library/db.js';
+import { runAgentLoop, unitLibraryTool, describeRound, AGENT_ROUNDS } from './agent-loop.js';
 import { runPlan } from './advancement/engine.js';
 import { maskForInterpret, restorePlan } from './advancement/mask.js';
 import { renderPreview } from './preview.js';
@@ -272,7 +273,6 @@ function describeError(e) {
 }
 
 // ---------- D35: the agent. The model decides which tools it needs; browser tools run here on anonymized data. ----------
-const AGENT_ROUNDS = 8;
 // D37: the session library (in-memory SQLite) of Scoutbook reports pulled this session. Built on first use; destroyed by
 // New chat, a new export, LIB_IDLE_MS without use, or closing the side panel. Nothing is written to disk.
 const LIB_IDLE_MS = 30 * 60 * 1000;
@@ -298,103 +298,89 @@ async function askAgent(text) {
   const show = (s) => masking.restore(state.adv ? restoreCodes(s, state.adv.dg.nameOf) : s);
   addUser(text);
   $('input').value = '';
-  let messages = [...state.agentHist, { role: 'user', content: masking.masked }];
   let histLeft = state.agentHist.length; // earlier-chat messages at the front, which may be trimmed
-  let sources = [];
   let usedTroop = false;
   const steps = []; // what the agent tried, shown if it cannot finish
-  for (let round = 0; round < AGENT_ROUNDS; round++) {
+  const declined = 'The leader declined to open Scoutbook Plus, so the unit records are not available.';
+
+  // Near the server's limits (80 messages, 140,000 characters)? The leader decides: new chat, or leave out the
+  // earliest earlier-chat turns. Nothing is dropped without asking. The current question is never cut.
+  async function beforeRound(messages, round) {
     setBusy(true, round ? 'Thinking it through…' : 'Thinking…');
-    // Near the server's limits (80 messages, 140,000 characters)? The leader decides: new chat, or leave out the
-    // earliest earlier-chat turns. Nothing is dropped without asking. The current question is never cut.
-    const size = (m) => m.reduce((a, x) => a + String(x.content || '').length + 200, 0);
+    const size = (ms) => ms.reduce((a, x) => a + String(x.content || '').length + 200, 0);
     const tooBig = () => messages.length > 76 || size(messages) > 120000;
-    if (tooBig()) {
-      if (histLeft <= 0) { addBot('This question needed more back-and-forth than ScouterBot can send at once. Please ask it in smaller parts (for example one rank or one Scout at a time).', [], 'agent'); return; }
+    if (!tooBig()) return null;
+    if (histLeft <= 0) { addBot('This question needed more back-and-forth than ScouterBot can send at once. Please ask it in smaller parts (for example one rank or one Scout at a time).', [], 'agent'); return { stop: 'too big' }; }
+    setBusy(false);
+    const choice = await askLongChat();
+    if (choice === 'new') { newChat(); $('input').value = text; showNotice('Started a new chat. Your question is back in the box: press Send to ask it again.'); return { stop: 'new chat' }; }
+    while (histLeft > 0 && tooBig()) { messages = messages.slice(2); histLeft -= 2; }
+    setBusy(true, 'Thinking…');
+    return { messages };
+  }
+
+  async function runTool(call, a) {
+    if (call.name === 'query_unit_data_checked' || call.name === 'query_unit_data') {
       setBusy(false);
-      const choice = await askLongChat();
-      if (choice === 'new') { newChat(); $('input').value = text; showNotice('Started a new chat. Your question is back in the box: press Send to ask it again.'); return; }
-      while (histLeft > 0 && tooBig()) { messages = messages.slice(2); histLeft -= 2; }
-      setBusy(true, 'Thinking…');
+      const lib = await unitLibrary(text);
+      if (!lib) return declined;
+      usedTroop = true;
+      setBusy(true, call.name === 'query_unit_data_checked' ? 'Checking your unit’s records two ways…' : 'Checking your unit’s records…');
+      const content = unitLibraryTool(lib, call.name, a);
+      if (call.name === 'query_unit_data_checked') steps.push(`  → ${show(content.split('\n')[0])}`);
+      return content;
     }
-    const res = await agent(state.cfg.backendUrl, { installId: state.cfg.installId, messages, sources });
-    if (typeof res.remainingToday === 'number') setRemaining(res.remainingToday);
-    messages = [...messages, ...(res.added || [])];
-    for (const m of res.added || []) {
-      if (m.role === 'assistant' && m.tool_calls) for (const c of m.tool_calls) {
-        let a = {}; try { a = JSON.parse(c.function.arguments || '{}'); } catch { /* ignore */ }
-        steps.push(c.function.name === 'query_unit_data_checked' ? `Checked your records, reading the question as: ${show(String(a.interpretation || '').slice(0, 200))}`
-          : c.function.name === 'search_official_guides' ? `Searched the official guides for "${String(a.query || '').slice(0, 80)}"`
-          : c.function.name === 'get_official_requirements' ? `Looked up the official requirements of ${String(a.item || '').slice(0, 60)}` : `Used ${c.function.name}`);
+    if (call.name === 'get_requirement_records') {
+      setBusy(false);
+      if (!(await askTroopConsent())) return 'The leader declined to open Scoutbook Plus, so the records are not available.';
+      setBusy(true, 'Looking up requirement records…');
+      const adv = await troopData(false);
+      usedTroop = true;
+      return itemRecords(adv.model, adv.dg.codeOf, String(a.item || ''), /^S\d{1,3}$/.test(String(a.scout || '')) ? String(a.scout) : null);
+    }
+    if (call.name === 'get_troop_advancement') {
+      setBusy(false);
+      if (!(await askTroopConsent())) return 'The leader declined to open Scoutbook Plus, so the records are not available.';
+      setBusy(true, state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS ? 'Reading your troop’s records…' : 'Getting your troop’s advancement from Scoutbook Plus…');
+      const adv = await troopData(/\b(refresh|re-?pull|latest|up[\s-]?to[\s-]?date)\b/i.test(text));
+      usedTroop = true;
+      // Names the question mentioned before the roster was loaded ("Person 1") -> their Scout codes.
+      const links = [];
+      for (let n = 1; n <= 9; n++) {
+        const name = masking.restore(`Person ${n}`);
+        if (name === `Person ${n}`) break;
+        const f = findScout(adv.model, name);
+        if (f && f.scout) links.push(`Person ${n} = ${adv.dg.codeOf.get(f.scout)}`);
+        else if (f && f.ambiguous) links.push(`Person ${n} = one of ${f.ambiguous.map((s) => adv.dg.codeOf.get(s)).join(', ')}`);
       }
-      if (m.role === 'user' && /^\(ScouterBot check:/.test(m.content)) steps.push(`ScouterBot sent an answer back: ${m.content.replace(/^\(ScouterBot check:\s*/, '').slice(0, 120)}…`);
+      return (links.length ? `In the leader's question: ${links.join('; ')}.\n` : '') + adv.dg.digest;
     }
-    sources = Array.isArray(res.sources) ? res.sources : sources;
-    if (!res.toolCalls) {
-      const reply = String(res.reply || '');
-      state.agentHist = [...state.agentHist, { role: 'user', content: masking.masked }, { role: 'assistant', content: reply }].slice(-8);
-      const note = usedTroop && state.adv ? `\n\n_Used Scoutbook Plus data pulled ${state.adv.pulledAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}; Scouts' names were replaced with codes before the AI saw it._` : '';
-      addFeedback(addBot(show(reply) + note, sources, 'agent'), 'agent', sources);
-      return;
+    if (call.name === 'read_current_page') {
+      try {
+        const raw = await readPage();
+        if (beginPageRead(ctx, raw).reset) showNotice('New page: names were re-aliased.');
+        let page;
+        const build = () => { page = buildPagePayload(raw, ctx.session, { question: masking.masked, extraNames: allExtra() }).page; const body = { page }; return { body, flags: scanBody(body) }; };
+        setBusy(false);
+        return (await confirmPreview(build, (t) => addSessionNames(ctx, [t]))) ? JSON.stringify(page) : 'The leader chose not to share the page.';
+      } catch (e) { return e instanceof ApiError ? e.message : 'The page could not be read.'; }
     }
-    for (const call of res.toolCalls) {
-      let content;
-      if (call.name === 'query_unit_data_checked') {
-        // D40: two independent queries, compared here by code (AGREE / DISAGREE).
-        setBusy(false);
-        let a = {};
-        try { a = JSON.parse(call.arguments || '{}'); } catch { /* ignore */ }
-        const lib = await unitLibrary(text);
-        if (!lib) content = 'The leader declined to open Scoutbook Plus, so the unit records are not available.';
-        else { usedTroop = true; setBusy(true, 'Checking your unit’s records two ways…'); content = checkedLookup(lib, a); steps.push(`  → ${show(content.split('\n')[0])}`); }
-      } else if (call.name === 'query_unit_data') {
-        setBusy(false);
-        let a = {};
-        try { a = JSON.parse(call.arguments || '{}'); } catch { /* ignore */ }
-        const lib = await unitLibrary(text);
-        if (!lib) content = 'The leader declined to open Scoutbook Plus, so the unit records are not available.';
-        else { usedTroop = true; setBusy(true, 'Checking your unit’s records…'); content = lib.query(String(a.sql || '')); }
-      } else if (call.name === 'get_requirement_records') {
-        setBusy(false);
-        if (!(await askTroopConsent())) content = 'The leader declined to open Scoutbook Plus, so the records are not available.';
-        else {
-          setBusy(true, 'Looking up requirement records…');
-          const adv = await troopData(false);
-          usedTroop = true;
-          let a = {};
-          try { a = JSON.parse(call.arguments || '{}'); } catch { /* ignore */ }
-          content = itemRecords(adv.model, adv.dg.codeOf, String(a.item || ''), /^S\d{1,3}$/.test(String(a.scout || '')) ? String(a.scout) : null);
-        }
-      } else if (call.name === 'get_troop_advancement') {
-        setBusy(false);
-        if (!(await askTroopConsent())) content = 'The leader declined to open Scoutbook Plus, so the records are not available.';
-        else {
-          setBusy(true, state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS ? 'Reading your troop’s records…' : 'Getting your troop’s advancement from Scoutbook Plus…');
-          const adv = await troopData(/\b(refresh|re-?pull|latest|up[\s-]?to[\s-]?date)\b/i.test(text));
-          usedTroop = true;
-          // Names the question mentioned before the roster was loaded ("Person 1") -> their Scout codes.
-          const links = [];
-          for (let n = 1; n <= 9; n++) {
-            const name = masking.restore(`Person ${n}`);
-            if (name === `Person ${n}`) break;
-            const f = findScout(adv.model, name);
-            if (f && f.scout) links.push(`Person ${n} = ${adv.dg.codeOf.get(f.scout)}`);
-            else if (f && f.ambiguous) links.push(`Person ${n} = one of ${f.ambiguous.map((s) => adv.dg.codeOf.get(s)).join(', ')}`);
-          }
-          content = (links.length ? `In the leader's question: ${links.join('; ')}.\n` : '') + adv.dg.digest;
-        }
-      } else if (call.name === 'read_current_page') {
-        try {
-          const raw = await readPage();
-          if (beginPageRead(ctx, raw).reset) showNotice('New page: names were re-aliased.');
-          let page;
-          const build = () => { page = buildPagePayload(raw, ctx.session, { question: masking.masked, extraNames: allExtra() }).page; const body = { page }; return { body, flags: scanBody(body) }; };
-          setBusy(false);
-          content = (await confirmPreview(build, (t) => addSessionNames(ctx, [t]))) ? JSON.stringify(page) : 'The leader chose not to share the page.';
-        } catch (e) { content = e instanceof ApiError ? e.message : 'The page could not be read.'; }
-      } else content = 'Unknown tool.';
-      messages.push({ role: 'tool', tool_call_id: call.id, name: call.name, content });
-    }
+    return 'Unknown tool.';
+  }
+
+  const out = await runAgentLoop({
+    post: (body) => agent(state.cfg.backendUrl, { installId: state.cfg.installId, ...body }),
+    messages: [...state.agentHist, { role: 'user', content: masking.masked }],
+    runTool,
+    beforeRound,
+    onRound: (res, step) => { if (typeof res.remainingToday === 'number') setRemaining(res.remainingToday); steps.push(...describeRound(step.added, show)); },
+  });
+  if (out.stopped) return;
+  if (!out.exhausted) {
+    state.agentHist = [...state.agentHist, { role: 'user', content: masking.masked }, { role: 'assistant', content: out.reply }].slice(-8);
+    const note = usedTroop && state.adv ? `\n\n_Used Scoutbook Plus data pulled ${state.adv.pulledAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}; Scouts' names were replaced with codes before the AI saw it._` : '';
+    addFeedback(addBot(show(out.reply) + note, out.sources, 'agent'), 'agent', out.sources);
+    return;
   }
   // Never a silent failure: show what was tried, so the leader (and the developer) can see where it went wrong.
   addBot(`I could not finish working that out in ${AGENT_ROUNDS} steps, so I am not going to guess. Here is what I tried:\n\n${steps.map((s) => (s.startsWith('  →') ? `   ${s.trim()}` : `- ${s}`)).join('\n') || '- (nothing completed)'}\n\nTry asking it in a narrower way (one badge, one rank or one Scout), or tell me which reading you meant.`, [], 'agent');

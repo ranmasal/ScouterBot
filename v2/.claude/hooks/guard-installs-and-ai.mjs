@@ -26,12 +26,15 @@ if (INSTALL.test(cmd) && !/\s(-g|--global)\b/.test(cmd)) {
 
 // ---- 2. live AI calls ----
 // git commands only mention these names (commit messages, log searches); they never run them.
-const approved = /\bAI_BUDGET_OK=\d+/.test(cmd) || !!process.env.SCOUTERBOT_AI_BUDGET_OK || /^\s*git\s/.test(cmd);
+// A command made only of cd / git steps counts (the commit message is a quoted argument, so it is skipped first).
+const unquoted = cmd.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/gs, '""');
+const onlyGit = unquoted.split(/&&|\|\|?|;|\n/).every((s) => /^\s*(git\s|cd\s|Set-Location\s|$)/.test(s));
+const approved = /\bAI_BUDGET_OK=\d+/.test(cmd) || !!process.env.SCOUTERBOT_AI_BUDGET_OK || onlyGit;
 const LIVE = [
   [/api\.cloudflare\.com\/client\/v4\/accounts\/[^\s"']*\/ai\/run/i, 'a direct Workers AI REST call'],
   [/\bwrangler\s+ai\s+(run|generate)/i, 'a wrangler AI run'],
   [/scouterbot[\w.-]*\.workers\.dev\/api\/(agent|chat|troop|interpret)\b/i, 'a call to the live Worker\'s AI routes'],
-  [/\brun-unit\.mjs\b(?![^;&|\n]*--truth)/i, 'eval/run-unit.mjs without --truth (live agent run)'],
+  [/\brun-unit\.mjs\b(?![^;&|\n]*--(truth|selftest|estimate|history)\b)/i, 'eval/run-unit.mjs without --truth / --selftest / --estimate / --history (live agent run)'],
   [/\brun-interpret\.mjs\b/i, 'eval/run-interpret.mjs (live run)'],
   [/\beval[\\/]run\.mjs\b|\bnode\s+run\.mjs\b/i, 'eval/run.mjs (live run)'],
   [/RUN-ME-(eval|deploy-and-test)\.cmd/i, 'a RUN-ME script that runs the live eval'],

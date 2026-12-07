@@ -1,4 +1,14 @@
-# ScouterBot v2: session handoff (updated 2026-11-29)
+# ScouterBot v2: session handoff (updated 2026-12-07)
+
+**2026-12-07:** Basecamp review (`docs/RECOMMENDATIONS-basecamp.md`) steps 1-2 done. `CLAUDE.md` holds the project
+rules; `.claude/hooks/` test every JS edit and block OneDrive installs and live AI commands without
+`AI_BUDGET_OK=<neurons>`. D43: the eval harness (`eval/README.md`): shared agent loop, reps with pass@k / pass^k,
+errors kept out of the rate, saved trajectories, run history (`eval/runs.jsonl`), categories, neurons per question,
+`--selftest` for the graders. Tested end to end against a local mock Worker (no AI). **Not done:** the Worker
+change that reports neurons per request is committed but NOT deployed (`cd worker && npx wrangler deploy`); until it
+is, a live run stops after the first question (it cannot enforce the budget). **Next:** the leader writes 10-15
+held-out questions (a file with `"split": "holdout"`, kept from Claude); then one budgeted baseline: check the
+allowance, `--only pct50` first, then core x 3 reps + held-out x 1, cost stated and approved first.
 
 **2026-11-29 update:** D38-D39 added rank_progress, rank_readiness and item_progress to the session library, Scoutbook status terms (completed = awaiting approval), counselor vs leader approval, and the Eagle council process. Verified live: ready for conference, completed requirements awaiting approval, counselor-approved badges, Eagle-required not started, Eagle board approval. Latest commit: see `git log`.
 

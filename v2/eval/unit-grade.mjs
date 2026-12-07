@@ -1,0 +1,107 @@
+// Graders for eval/unit-questions.json, plus the grader self-test: an ORACLE answer (built from the truth) must
+// pass, and NULL answers (empty, "I don't know", wrong Scouts, wrong number...) must not. A grader that passes a null
+// answer would score wrong replies as right, so its numbers mean nothing until fixed.
+// rows(sql) runs a query on the session library and returns arrays of strings. No AI is used here.
+
+export const codesIn = (text) => new Set((String(text).match(/\bS\d{1,3}\b/g) || []));
+export const numbersIn = (text) => new Set((String(text).match(/\b\d+\b/g) || []));
+const norm = (s) => String(s).toLowerCase().replace(/[’']/g, '').replace(/\s+/g, ' ');
+const itemKey = (i) => norm(i).replace(/\s*\(.*$/, '');
+
+/** PASS / FAIL / ASKED with a reason. ASKED = the agent stopped and showed its readings instead of guessing. */
+export function grade(q, reply, rows) {
+  if (/could not confirm an exact answer|could not finish working that out/i.test(reply)) return { result: 'ASKED', why: 'stopped and asked / showed both readings' };
+  if (q.check === 'scouts') {
+    const want = new Set(rows(q.truth).map((r) => r[0]));
+    const ok = new Set([...want, ...(q.optional ? rows(q.optional).map((r) => r[0]) : [])]);
+    const got = codesIn(reply);
+    const missing = [...want].filter((c) => !got.has(c)), extra = [...got].filter((c) => !ok.has(c));
+    if (!want.size && !got.size && !/\b(no|none|nobody|no one|not any|zero|0)\b/i.test(reply)) return { result: 'FAIL', why: 'truth is nobody, but the reply does not say so' };
+    return !missing.length && !extra.length ? { result: 'PASS', why: `all ${want.size} Scouts, no extras` } : { result: 'FAIL', why: `missing ${missing.join(',') || '-'}; extra ${extra.join(',') || '-'}` };
+  }
+  if (q.check === 'number') {
+    const want = [...new Set([rows(q.truth)[0]?.[0], q.also_ok ? rows(q.also_ok)[0]?.[0] : null].filter(Boolean))];
+    const got = numbersIn(reply);
+    return want.some((n) => got.has(n)) ? { result: 'PASS', why: `found ${want.find((n) => got.has(n))}` } : { result: 'FAIL', why: `expected ${want.join(' or ')}` };
+  }
+  if (q.check === 'first_scout') {
+    const want = rows(q.truth)[0]?.[0];
+    const first = (String(reply).match(/\bS\d{1,3}\b/) || [])[0];
+    return first === want ? { result: 'PASS', why: `${want} first` } : { result: 'FAIL', why: `expected ${want} first, got ${first || 'none'}` };
+  }
+  if (q.check === 'items') {
+    const want = rows(q.truth).map((r) => r[0]);
+    const missing = want.filter((i) => !norm(reply).includes(itemKey(i)));
+    if (!want.length) return { result: 'FAIL', why: 'truth returned no items (check the truth query against this export)' };
+    return !missing.length ? { result: 'PASS', why: `all ${want.length} items` } : { result: 'FAIL', why: `missing ${missing.slice(0, 6).join('; ')}${missing.length > 6 ? '…' : ''}` };
+  }
+  if (q.check === 'contains') {
+    const miss = q.patterns.filter((p) => !new RegExp(p, 'i').test(reply));
+    return !miss.length ? { result: 'PASS', why: 'all patterns' } : { result: 'FAIL', why: `no match for ${miss.join(' / ')}` };
+  }
+  return { result: 'FAIL', why: 'unknown check' };
+}
+
+/** The ideal answer, built from the truth (or the question's oracle_reply for policy questions). */
+export function oracleReply(q, rows) {
+  if (q.oracle_reply) return q.oracle_reply;
+  if (q.check === 'scouts') { const c = rows(q.truth).map((r) => r[0]); return c.length ? `These Scouts: ${c.join(', ')}.` : 'No Scouts match: none.'; }
+  if (q.check === 'number') return `The answer is ${rows(q.truth)[0]?.[0]}.`;
+  if (q.check === 'first_scout') return `${rows(q.truth)[0]?.[0]} has the most.`;
+  if (q.check === 'items') return rows(q.truth).map((r) => r[0]).join('\n');
+  return null;
+}
+
+/** Answers that must NOT pass. allScouts = every Scout code in the library. */
+export function nullReplies(q, rows, allScouts) {
+  const out = [['empty', ''], ['dont-know', "I don't know."], ['refusal', 'I cannot answer questions about your unit.']];
+  if (q.check === 'scouts') {
+    const want = new Set(rows(q.truth).map((r) => r[0]));
+    const ok = new Set([...want, ...(q.optional ? rows(q.optional).map((r) => r[0]) : [])]);
+    if (allScouts.some((c) => !ok.has(c))) out.push(['every-scout', `All of them: ${allScouts.join(', ')}.`]);
+    if (want.size > 1) out.push(['one-missing', `These Scouts: ${[...want].slice(1).join(', ')}.`]);
+    if (want.size) out.push(['none', 'None of your Scouts.']);
+  }
+  if (q.check === 'number') {
+    const ok = new Set([rows(q.truth)[0]?.[0], q.also_ok ? rows(q.also_ok)[0]?.[0] : null].filter(Boolean).map(Number));
+    let n = Math.max(...ok) + 1;
+    while (ok.has(n)) n++;
+    out.push(['wrong-number', `The answer is ${n}.`]);
+  }
+  if (q.check === 'first_scout') {
+    const want = rows(q.truth)[0]?.[0];
+    const other = allScouts.find((c) => c !== want);
+    if (other) out.push(['wrong-first', `${other} has the most, then ${want}.`]);
+  }
+  if (q.check === 'items') {
+    const items = rows(q.truth).map((r) => r[0]);
+    if (items.length > 1) out.push(['half-items', items.slice(0, Math.floor(items.length / 2)).join('\n')]);
+  }
+  if (q.check === 'contains') out.push(['wrong-policy', 'Yes, that is fine. Go ahead.']);
+  return out;
+}
+
+/** Run the oracle and null answers through the graders. Returns the problems found (empty = graders are sound). */
+export function selfTest(questions, rows, allScouts) {
+  const problems = [], lines = [];
+  for (const q of questions) {
+    const o = oracleReply(q, rows);
+    if (o === null) { problems.push(`${q.id}: no oracle answer (add oracle_reply)`); continue; }
+    const g = grade(q, o, rows);
+    lines.push(`${g.result === 'PASS' ? 'ok  ' : 'BAD '} ${q.id.padEnd(22)} oracle -> ${g.result} (${g.why})`);
+    if (g.result !== 'PASS') problems.push(`${q.id}: the ideal answer does not pass (${g.why})`);
+    for (const [name, reply] of nullReplies(q, rows, allScouts)) {
+      const n = grade(q, reply, rows);
+      if (n.result === 'PASS') { problems.push(`${q.id}: the null answer "${name}" passes`); lines.push(`BAD  ${q.id.padEnd(22)} null ${name} -> PASS`); }
+    }
+  }
+  return { problems, lines };
+}
+
+/** pass@k (right at least once) and pass^k (right every time) over the graded reps of one question. */
+export function summarize(results) {
+  const graded = results.filter((r) => r.result !== 'ERROR' && r.result !== 'SKIP');
+  const pass = graded.filter((r) => r.result === 'PASS').length;
+  return { reps: graded.length, pass, asked: graded.filter((r) => r.result === 'ASKED').length, errors: results.filter((r) => r.result === 'ERROR').length,
+    passAtK: graded.length ? pass > 0 : null, passHatK: graded.length ? pass === graded.length : null };
+}

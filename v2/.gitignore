@@ -22,3 +22,6 @@ crawler/chunks-*.json
 # Scoutbook exports contain youth records: never commit
 *Advancement*.csv
 *BIAR*.csv
+
+# Eval run trajectories (Scout codes and replies; the summary history eval/runs.jsonl is kept)
+eval/runs/
