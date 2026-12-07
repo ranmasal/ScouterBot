@@ -21,7 +21,7 @@ import { grade, selfTest, summarize } from './unit-grade.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const flagValues = new Set(['--only', '--worker', '--origin', '--reps', '--questions', '--resume'].map((k) => opt(k)).filter(Boolean));
+const flagValues = new Set(['--only', '--worker', '--origin', '--reps', '--questions', '--resume', '--regrade'].map((k) => opt(k)).filter(Boolean));
 const csvPath = args.find((a) => !a.startsWith('--') && !flagValues.has(a));
 const here = (p) => new URL(p, import.meta.url);
 const HISTORY = here('./runs.jsonl');
@@ -103,6 +103,25 @@ const toRun = set.length * reps - [...kept.keys()].filter((k) => set.some((q) =>
 const estimate = perQ * toRun;
 const estimateLine = `${prior ? `Resuming ${resumeId}: ${toRun} of ${set.length * reps} answers still to get, ` : ''}${set.length} question(s) x ${reps} rep(s) at about ${perQ} neurons each (${measured.length ? `average of ${measured.length} past run(s)` : 'a guess: no measured run yet'}) = about ${estimate} neurons. Free allowance: 10,000 a day.`;
 if (args.includes('--estimate')) { console.log(estimateLine); process.exit(0); }
+
+// --regrade <run id> (no AI): score a run's saved answers again with the current graders and expected answers, after
+// the leader corrects one. Prints old -> new; the run's own record is not changed.
+if (opt('--regrade')) {
+  const id = opt('--regrade');
+  const old = JSON.parse(readFileSync(here(`./runs/${id}/summary.json`), 'utf8'));
+  if (old.export.sha !== exportInfo.sha) { console.error(`Not regraded: run ${id} used ${old.export.file} (${old.export.sha}); this is ${exportInfo.file}. Use the same export.`); process.exit(2); }
+  const byId = Object.fromEntries(qset.questions.map((q) => [q.id, q]));
+  let pass = 0, graded = 0;
+  for (const r of old.results) {
+    if (!['PASS', 'FAIL', 'ASKED'].includes(r.result) || !byId[r.id]) continue;
+    const t = JSON.parse(readFileSync(here(`./runs/${id}/trajectories/${r.id}-r${r.rep}.json`), 'utf8'));
+    const g = grade(byId[r.id], t.reply, rows);
+    graded++; if (g.result === 'PASS') pass++;
+    if (g.result !== r.result) console.log(`${r.result.padEnd(5)} -> ${g.result.padEnd(5)} r${r.rep} ${r.id.padEnd(22)} ${g.why}`);
+  }
+  console.log(`\nRun ${id} regraded: ${pass}/${graded} = ${Math.round((pass / graded) * 100)}% (was ${old.pass}/${old.graded} = ${Math.round(old.passRate * 100)}%). Answers whose result did not change are not listed.`);
+  process.exit(0);
+}
 
 // ---- live run ----
 const budget = Number(process.env.AI_BUDGET_OK);
