@@ -108,5 +108,5 @@ export const interpret = (baseUrl, { installId, message, previous }, opts = {}) 
 export const troop = (baseUrl, { installId, question, digest, history }, opts = {}) =>
   request(baseUrl, '/api/troop', { method: 'POST', body: { installId, question, digest, history: history || [] }, timeoutMs: 110000, ...opts });
 /** D35: one round of the agent. `messages` is the (anonymized) conversation; the reply is either an answer or browser tool calls to run. */
-export const agent = (baseUrl, { installId, messages, sources }, opts = {}) =>
-  request(baseUrl, '/api/agent', { method: 'POST', body: { installId, messages, sources: sources || [] }, timeoutMs: 110000, ...opts });
+export const agent = (baseUrl, { installId, messages, sources }, { version, ...opts } = {}) =>
+  request(baseUrl, version === 'v3' ? '/api/agent3' : '/api/agent', { method: 'POST', body: { installId, messages, sources: sources || [] }, timeoutMs: 110000, ...opts });

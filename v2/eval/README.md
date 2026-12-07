@@ -11,6 +11,9 @@ node run-unit.mjs <export.csv> --selftest     # graders: ideal answers pass, wro
 node run-unit.mjs <export.csv> --estimate     # expected neurons for a run (no AI)
 node run-unit.mjs --history                   # past runs
 node run-unit.mjs <export.csv> --regrade <run id>   # re-score saved answers after the leader corrects a truth (no AI)
+node run-unit.mjs <export.csv> --tools-check  # agent v3's tools answer every unit question exactly (no AI)
+node run-unit.mjs <export.csv> --holdout <file> --check   # read the leader's held-out file; prints counts only (no AI)
+AI_BUDGET_OK=... node run-unit.mjs <export.csv> --agent v3 [--holdout <file>]   # live: agent v3 (/api/agent3)
 AI_BUDGET_OK=600 node run-unit.mjs <export.csv> --only pct50          # live: costs neurons, stops before 600
 AI_BUDGET_OK=7000 node run-unit.mjs <export.csv> --reps 3             # live: the baseline
 AI_BUDGET_OK=2000 node run-unit.mjs <export.csv> --questions holdout.json
@@ -36,8 +39,15 @@ AI_BUDGET_OK=2000 node run-unit.mjs <export.csv> --questions holdout.json
   `errors.jsonl`, `summary.json` (git-ignored). `runs.jsonl` keeps one summary line per run (kept in git).
 - **Categories**: each question has a `category`; the report gives the rate per category, so a fix for one kind of
   question that breaks another shows up.
-- **Held-out questions**: a separate file with `"split": "holdout"` (same format) run with `--questions`. Questions
-  written by the leader and never tuned on; that rate is the one that counts.
+- **Held-out questions**: a plain text file kept outside the project, read with `--holdout <file>`:
+  ```
+  Q: Who still needs their Firem'n Chit?
+  A: Alex Avery, Blake Brown
+  ```
+  The answer can be names (matched to the roster: full, first or last name), a number, or "nobody"; anything else is
+  saved for the leader to judge by hand (REVIEW). The runner prints question ids and results only, never the questions
+  or expected answers, so Claude never sees them. Questions written by the leader and never tuned on; that rate is the
+  one that counts.
 - **Rules**: never edit a grader or a truth query to move a number. Run `--selftest` after any grader change.
 
 ## Chat eval (older): `run.mjs`

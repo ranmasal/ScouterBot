@@ -1,11 +1,13 @@
 import { chat, health, feedback, interpret, troop, agent, normalizeBackendUrl, ApiError } from './api.js';
 import { buildDigest, maskForTroop, restoreCodes, itemRecords } from './advancement/digest.js';
 import { createLibrary } from './library/db.js';
-import { runAgentLoop, unitLibraryTool, describeRound, AGENT_ROUNDS } from './agent-loop.js';
+import { runAgentLoop, unitLibraryTool, describeRound, AGENT_ROUNDS, unitTools3 } from './agent-loop.js';
+
+const V3_UNIT_TOOLS = new Set(['troop_roster', 'advancement_status', 'requirement_status', 'rank_progress', 'court_of_honor', 'counts', 'query_unit_data']);
 import { runPlan } from './advancement/engine.js';
 import { maskForInterpret, restorePlan } from './advancement/mask.js';
 import { renderPreview } from './preview.js';
-import { getConfig, setBackendUrl, setExtraNames } from './storage.js';
+import { getConfig, setBackendUrl, setExtraNames, setAgentVersion } from './storage.js';
 import { renderMarkdown } from './markdown.js';
 import { buildModel, ExportFormatError, findScout } from './advancement/model.js';
 import { answerAdvancement } from './advancement/query.js';
@@ -302,6 +304,7 @@ async function askAgent(text) {
   let usedTroop = false;
   const steps = []; // what the agent tried, shown if it cannot finish
   const declined = 'The leader declined to open Scoutbook Plus, so the unit records are not available.';
+  const v3 = state.cfg.agentVersion === 'v3' ? { tools: null } : null;
 
   // Near the server's limits (80 messages, 140,000 characters)? The leader decides: new chat, or leave out the
   // earliest earlier-chat turns. Nothing is dropped without asking. The current question is never cut.
@@ -320,6 +323,16 @@ async function askAgent(text) {
   }
 
   async function runTool(call, a) {
+    // Agent v3 (Settings, testing): purpose-built tools computed here; results kept whole for the leader's tables.
+    if (v3 && V3_UNIT_TOOLS.has(call.name)) {
+      setBusy(false);
+      const lib = await unitLibrary(text);
+      if (!lib) return declined;
+      if (!v3.tools) v3.tools = unitTools3(lib);
+      usedTroop = true;
+      setBusy(true, 'Checking your unit’s records…');
+      return v3.tools.run(call.name, a) ?? 'Unknown tool.';
+    }
     if (call.name === 'query_unit_data_checked' || call.name === 'query_unit_data') {
       setBusy(false);
       const lib = await unitLibrary(text);
@@ -369,7 +382,7 @@ async function askAgent(text) {
   }
 
   const out = await runAgentLoop({
-    post: (body) => agent(state.cfg.backendUrl, { installId: state.cfg.installId, ...body }),
+    post: (body) => agent(state.cfg.backendUrl, { installId: state.cfg.installId, ...body }, { version: state.cfg.agentVersion }),
     messages: [...state.agentHist, { role: 'user', content: masking.masked }],
     runTool,
     beforeRound,
@@ -377,6 +390,8 @@ async function askAgent(text) {
   });
   if (out.stopped) return;
   if (!out.exhausted) {
+    // v3: [[result n]] markers become tables drawn from the records (codes here; show() restores names on screen).
+    if (v3 && v3.tools) out.reply = v3.tools.place(out.reply);
     state.agentHist = [...state.agentHist, { role: 'user', content: masking.masked }, { role: 'assistant', content: out.reply }].slice(-8);
     const note = usedTroop && state.adv ? `\n\n_Used Scoutbook Plus data pulled ${state.adv.pulledAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}; Scouts' names were replaced with codes before the AI saw it._` : '';
     addFeedback(addBot(show(out.reply) + note, out.sources, 'agent'), 'agent', out.sources);
@@ -483,7 +498,12 @@ async function init() {
     resetContext(state.ctx); // aliases are re-assigned, so the history (which contains old aliases) must go
     showNotice('Names saved. The alias session was reset and the chat history cleared.');
   });
-  $('btn-settings').addEventListener('click', () => { $('set-url').value = state.cfg.backendUrl; $('set-names').value = state.cfg.extraNames.join('\n'); setMsg($('set-msg'), ''); show('settings'); });
+  $('btn-settings').addEventListener('click', () => { $('set-url').value = state.cfg.backendUrl; $('set-names').value = state.cfg.extraNames.join('\n'); $('set-agent-v3').checked = state.cfg.agentVersion === 'v3'; setMsg($('set-msg'), ''); show('settings'); });
+  $('set-agent-v3').addEventListener('change', async (ev) => {
+    state.cfg.agentVersion = ev.target.checked ? 'v3' : 'v2';
+    await setAgentVersion(state.cfg.agentVersion);
+    newChat(); // a conversation never mixes the two agents
+  });
   $('btn-back').addEventListener('click', () => show(state.cfg.backendUrl ? 'chat' : 'setup'));
   $('btn-new').addEventListener('click', newChat);
   $('form-chat').addEventListener('submit', (ev) => {

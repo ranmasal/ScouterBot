@@ -10,7 +10,13 @@ const KEEP = new Set(`january february march april may june july august septembe
 monday tuesday wednesday thursday friday saturday sunday spring summer fall autumn winter today yesterday tomorrow
 scout scouts tenderfoot second class first star life eagle palm bobcat lion tiger wolf bear webelos arrow light
 merit badge badges award awards rank ranks troop pack crew ship patrol den scoutbook scoutmaster court honor board review
-american national bsa`.split(/\s+/));
+american national bsa
+scoutmasters scoutmasters' cubmaster cubmasters advisor advisors skipper assistant assistants senior junior leader leaders
+committee chair chairs chairman chairperson member members counselor counselors coordinator coordinators chaplain
+quartermaster scribe historian librarian bugler instructor instructors guide guides aide aides denner chief
+conference conferences council councils district districts roundtable commissioner commissioners chartered organization
+campout campouts camporee jamboree summer camp`.split(/\s+/));
+// (2026-12-07: "Scoutmasters Conference" and "Senior Patrol Leader" were masked as "Person 1" before the AI saw them.)
 
 const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

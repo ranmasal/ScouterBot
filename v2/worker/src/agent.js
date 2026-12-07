@@ -85,7 +85,7 @@ export function validateConversation(msgs) {
 }
 
 /** Tool calls from either the OpenAI-style response (GLM) or the legacy Workers AI shape (Llama). */
-export function readModelOutput(res) {
+export function readModelOutput(res, toolNames) {
   const c = res && res.choices && res.choices[0];
   const m = (c && c.message) || {};
   const text = String((typeof m.content === "string" ? m.content : "") || (res && typeof res.response === "string" ? res.response : "") || "")
@@ -100,7 +100,7 @@ export function readModelOutput(res) {
   // Some models (Llama in plain-turn mode) write the tool request as text, e.g.
   // {"type": "function", "name": "query_unit_data_checked", "parameters": {...}}. Treat that as a real call.
   if (!calls.length && text) {
-    const asCall = textToolCall(text);
+    const asCall = textToolCall(text, toolNames);
     if (asCall) return { text: "", calls: [asCall] };
   }
   return { text, calls };
@@ -108,7 +108,7 @@ export function readModelOutput(res) {
 
 const TOOL_NAMES = new Set(TOOLS.map((t) => t.function.name));
 /** A tool request written as JSON text (possibly with invalid \' escapes or around prose) -> a call, else null. */
-export function textToolCall(text) {
+export function textToolCall(text, toolNames = TOOL_NAMES) {
   const s = String(text);
   const a = s.indexOf("{"), b = s.lastIndexOf("}");
   if (a < 0 || b <= a || !/"name"\s*:/.test(s)) return null;
@@ -118,7 +118,7 @@ export function textToolCall(text) {
   }
   if (!o || typeof o !== "object") return null;
   const name = o.name || (o.function && o.function.name);
-  if (!TOOL_NAMES.has(name)) return null;
+  if (!toolNames.has(name)) return null;
   const params = o.parameters || o.arguments || (o.function && (o.function.parameters || o.function.arguments)) || {};
   return { id: `call_${Date.now()}_t`, type: "function", function: { name, arguments: typeof params === "string" ? params : JSON.stringify(params) } };
 }
@@ -182,13 +182,13 @@ export async function officialRequirements(db, item) {
   return { title: rows[0].doc_title, section: head(rows[0].section), url: rows[0].url, text: rows.map((r) => r.text).join(String.fromCharCode(10)).slice(0, 6000) };
 }
 
-function sourceBlocks(chunks, startId) {
+export function sourceBlocks(chunks, startId) {
   return chunks.map((c, i) => ({ ...c, id: startId + i })).map((c) => ({ c, block:
     `[[[SOURCE ${c.id} BEGIN]]]\nDocument: ${neutralize(c.title)}\nSection: ${neutralize(c.section)}\nURL: ${neutralize(c.url)}\n---\n${neutralize(c.text)}\n[[[SOURCE ${c.id} END]]]` }));
 }
 
 /** Browser tool results arrive as text; a page result arrives as JSON and is validated and rendered here. */
-function prepareToolMessage(m) {
+export function prepareToolMessage(m) {
   if (m.role !== "tool") return m;
   if (m.name === "read_current_page") {
     try {

@@ -1,0 +1,196 @@
+// Agent v3 (docs/AGENT-V3-DESIGN.md): purpose-built tools. Each answers one kind of question exactly, by Scoutbook's
+// rules, from the session library (codes only, on the leader's computer). The model chooses the tool and its
+// parameters; the code does the record-keeping. Each result is kept whole for the leader's table, and sent to the
+// model as text (capped), headed "RESULT n".
+import { itemKey } from '../library/db.js';
+
+export const RANKS = ['Scout', 'Tenderfoot', 'Second Class', 'First Class', 'Star', 'Life', 'Eagle'];
+
+// item_progress statuses in the leader's words (Scoutbook's own terms: completed = waiting for approval).
+const STATUS_WORDS = { approved: 'earned', 'counselor approved': 'counselor approved, needs leader approval', completed: 'completed, awaiting approval', started: 'started', 'not started': 'not started' };
+const STATUS_FILTER = {
+  earned: ['approved'],
+  'not earned': ['counselor approved', 'completed', 'started', 'not started'],
+  'awaiting approval': ['completed', 'counselor approved'],
+  'counselor approved': ['counselor approved'],
+  'in progress': ['started', 'completed', 'counselor approved'],
+  started: ['started'],
+  'not started': ['not started'],
+};
+const REQ_WORDS = { approved: 'approved', completed: 'completed, awaiting approval', 'not recorded': 'not done' };
+const REQ_FILTER = { approved: ['approved'], 'awaiting approval': ['completed'], 'not done': ['not recorded'], 'not approved': ['completed', 'not recorded'] };
+const CATEGORY = { rank: 'rank', ranks: 'rank', 'merit badge': 'merit_badge', merit_badge: 'merit_badge', 'merit badges': 'merit_badge', award: 'award', awards: 'award' };
+
+const placeholders = (n) => Array(n).fill('?').join(',');
+const list = (v) => (Array.isArray(v) ? v : v === undefined || v === null || v === '' ? [] : String(v).split(/\s*,\s*/));
+const ranksIn = (v) => list(v).map((r) => RANKS.find((x) => x.toLowerCase() === String(r).trim().toLowerCase())).filter(Boolean);
+const statusList = (map, v) => { const s = String(v || '').trim().toLowerCase(); return s ? map[s] || null : []; };
+
+/** Match the leader's spelling of an item to the names in the records (all versions share one name). */
+export function findItem(lib, name, category) {
+  const want = itemKey(name);
+  const cat = CATEGORY[String(category || '').toLowerCase()] || null;
+  const all = lib.select(`SELECT DISTINCT category, item FROM item_progress${cat ? ' WHERE category = ?' : ''}`, cat ? [cat] : []).rows;
+  const exact = all.filter(([, i]) => itemKey(i) === want);
+  if (exact.length) return { matches: exact };
+  const near = all.filter(([, i]) => { const k = itemKey(i); return want && (k.startsWith(want + ' ') || want.startsWith(k + ' ') || k.includes(want)); });
+  return { matches: near.length === 1 ? near : [], candidates: near.slice(0, 8).map(([c, i]) => `${i} (${c.replace('_', ' ')})`) };
+}
+
+const notFound = (name, found) => ({ columns: [], rows: [], note: found.candidates && found.candidates.length
+  ? `"${name}" matches more than one item: ${found.candidates.join('; ')}. Call again with the exact name.`
+  : `No item named "${name}" in the unit's records or the official catalog.` });
+
+/** Each Scout's status on badges / awards / ranks, in Scoutbook's terms. */
+function advancementStatus(lib, a) {
+  const where = [], params = [];
+  let title;
+  if (a.item) {
+    const f = findItem(lib, a.item, a.category);
+    if (!f.matches.length) return notFound(a.item, f);
+    where.push(`(i.category || '|' || i.item) IN (${placeholders(f.matches.length)})`); params.push(...f.matches.map(([c, i]) => `${c}|${i}`));
+    title = f.matches.map(([, i]) => i).join(', ');
+  } else {
+    const cat = CATEGORY[String(a.category || '').toLowerCase()];
+    if (!cat) return { columns: [], rows: [], note: 'Give an item, or a category: merit badge, award or rank.' };
+    where.push('i.category = ?'); params.push(cat); title = String(a.category);
+    if (cat === 'merit_badge' && (a.eagle_required === true || a.eagle_required === 'true')) { where.push('i.eagle_required = 1'); title = 'Eagle-required merit badges'; }
+    if (cat !== 'merit_badge') where.push("i.program <> 'Cub Scouts'");
+  }
+  const st = statusList(STATUS_FILTER, a.status);
+  if (st === null) return { columns: [], rows: [], note: `Unknown status "${a.status}". Use one of: ${Object.keys(STATUS_FILTER).join(', ')}.` };
+  if (st.length) { where.push(`i.status IN (${placeholders(st.length)})`); params.push(...st); }
+  const ex = ranksIn(a.exclude_current_rank);
+  if (ex.length) { where.push(`(s.current_rank IS NULL OR s.current_rank NOT IN (${placeholders(ex.length)}))`); params.push(...ex); }
+  const scouts = list(a.scouts).filter((c) => /^S\d{1,3}$/.test(c));
+  if (scouts.length) { where.push(`i.scout IN (${placeholders(scouts.length)})`); params.push(...scouts); }
+  const base = `FROM item_progress i JOIN scouts s ON s.scout = i.scout WHERE ${where.join(' AND ')}`;
+  const order = "CAST(SUBSTR(i.scout, 2) AS INT)";
+  const group = a.group_by || (a.item ? 'none' : 'scout');
+  const words = (col) => `CASE ${col} ${Object.entries(STATUS_WORDS).map(([k, v]) => `WHEN '${k}' THEN '${v}'`).join(' ')} ELSE ${col} END`;
+  let r;
+  if (group === 'item') r = lib.select(`SELECT i.item, ${words('i.status')} AS status, COUNT(*) AS scouts, GROUP_CONCAT(i.scout, ', ') AS which ${base} GROUP BY i.item, i.status ORDER BY i.item`, params);
+  else if (group === 'scout' && !a.item) r = lib.select(`SELECT i.scout, s.current_rank, COUNT(*) AS items, GROUP_CONCAT(i.item || ' (' || ${words('i.status')} || ')', '; ') AS which ${base} GROUP BY i.scout ORDER BY ${order}`, params);
+  else r = lib.select(`SELECT i.scout, s.current_rank, i.item, ${words('i.status')} AS status, i.last_activity ${base} ORDER BY ${order}, i.item`, params);
+  return { ...r, title: `${title}${a.status ? ` (${a.status})` : ''}` };
+}
+
+/** Official requirements of one item (or every rank above each Scout's current rank) with each Scout's status. */
+function requirementStatus(lib, a) {
+  const st = statusList(REQ_FILTER, a.status);
+  if (st === null) return { columns: [], rows: [], note: `Unknown status "${a.status}". Use one of: ${Object.keys(REQ_FILTER).join(', ')}.` };
+  const words = (col) => `CASE ${col} ${Object.entries(REQ_WORDS).map(([k, v]) => `WHEN '${k}' THEN '${v}'`).join(' ')} ELSE ${col} END`;
+  const cat = a.item ? null : CATEGORY[String(a.category || '').toLowerCase()];
+  const where = [], params = [];
+  if (st.length) { where.push(`p.status IN (${placeholders(st.length)})`); params.push(...st); }
+  if (a.requirement) { where.push('LOWER(p.requirement) = LOWER(?)'); params.push(String(a.requirement).replace(/^req(uirement)?\s*/i, '')); }
+  const order = 'CAST(SUBSTR(p.scout, 2) AS INT)';
+  if (cat === 'rank' || (a.item && ranksIn(a.item).length)) {
+    if (a.item) { where.push('p.rank = ?'); params.push(ranksIn(a.item)[0]); }
+    const nextOnly = a.next_rank_only === true || a.next_rank_only === 'true';
+    if (nextOnly) where.push('p.rank_order = (SELECT current_rank_order FROM scouts s WHERE s.scout = p.scout) + 1');
+    const r = lib.select(`SELECT p.scout, p.rank, p.requirement, p.description, ${words('p.status')} AS status FROM rank_progress p${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY ${order}, p.rank_order, p.rowid`, params);
+    return { ...r, title: `${a.item || 'rank'} requirements${a.status ? ` (${a.status})` : ''}`, note: nextOnly ? 'Each Scout\'s next rank only.' : 'Every rank above each Scout\'s current rank (Scouts often work ahead).' };
+  }
+  if (!a.item) return { columns: [], rows: [], note: 'Give an item (merit badge, award or rank), or category: rank.' };
+  const f = findItem(lib, a.item, a.category);
+  if (!f.matches.length) return notFound(a.item, f);
+  where.push(`(p.category || '|' || p.item) IN (${placeholders(f.matches.length)})`); params.push(...f.matches.map(([c, i]) => `${c}|${i}`));
+  const r = lib.select(`SELECT p.scout, p.item, p.requirement, p.description, ${words('p.status')} AS status FROM requirement_progress p WHERE ${where.join(' AND ')} ORDER BY ${order}, p.rowid`, params);
+  const notStarted = lib.select(`SELECT COUNT(*) FROM item_progress WHERE (category || '|' || item) IN (${placeholders(f.matches.length)}) AND status = 'not started'`, f.matches.map(([c, i]) => `${c}|${i}`)).rows[0][0];
+  return { ...r, title: `${f.matches[0][1]} requirements${a.requirement ? ` ${a.requirement}` : ''}${a.status ? ` (${a.status})` : ''}`,
+    note: `Only Scouts who have started ${f.matches[0][1]} are listed${notStarted ? `; ${notStarted} Scout(s) have not started it at all` : ''}.` };
+}
+
+/** Each Scout's next rank: what is approved, awaiting approval and left, steps left, percent, next step. */
+function rankProgress(lib, a) {
+  const where = ['r.is_next_rank = 1'], params = [];
+  const ns = String(a.next_step || '').toLowerCase();
+  if (ns) { where.push('r.next_step = ?'); params.push(ns); }
+  const ex = ranksIn(a.exclude_current_rank);
+  if (ex.length) { where.push(`(r.current_rank IS NULL OR r.current_rank NOT IN (${placeholders(ex.length)}))`); params.push(...ex); }
+  const only = ranksIn(a.current_rank);
+  if (only.length) { where.push(`r.current_rank IN (${placeholders(only.length)})`); params.push(...only); }
+  if (Number.isFinite(Number(a.min_percent)) && a.min_percent !== undefined && a.min_percent !== '') { where.push('r.pct_approved >= ?'); params.push(Number(a.min_percent)); }
+  if (a.with_progress_only) where.push('r.approved > 0');
+  const order = /step/i.test(a.order_by || '') ? '(r.requirements - r.approved) ASC, r.pct_approved DESC' : /percent|pct/i.test(a.order_by || '') ? 'r.pct_approved DESC, (r.requirements - r.approved) ASC' : 'CAST(SUBSTR(r.scout, 2) AS INT)';
+  const limit = Number(a.limit) > 0 ? ` LIMIT ${Math.min(200, Math.floor(Number(a.limit)))}` : '';
+  const r = lib.select(`SELECT r.scout, COALESCE(r.current_rank, 'no rank yet') AS current_rank, r.rank AS working_on, r.approved, r.completed AS awaiting_approval,
+      r.requirements - r.approved AS steps_left, r.pct_approved AS percent_approved, r.next_step
+    FROM rank_readiness r WHERE ${where.join(' AND ')} ORDER BY ${order}${limit}`, params);
+  return { ...r, title: `Progress toward next rank${ns ? ` (next step: ${ns})` : ''}`,
+    note: 'steps_left counts every requirement not yet approved, including the Scoutmaster conference and board of review. percent_approved counts approved requirements only (completed = awaiting approval does not count).' };
+}
+
+/** What to buy for a Court of Honor, by the leader's rules (2026-12-07). */
+function courtOfHonor(lib, a) {
+  const eagleWait = "EXISTS (SELECT 1 FROM earned x WHERE x.scout = e.scout AND x.item = 'Eagle' AND x.status = 'to present')";
+  const eagleItem = "(e.item = 'Eagle' OR e.item LIKE 'Eagle Palm%')";
+  if (String(a.kind || 'regular').toLowerCase() === 'eagle') {
+    const r = lib.select(`SELECT e.scout, e.item, e.date_completed FROM earned e WHERE e.status = 'to present' AND ${eagleItem} AND ${eagleWait} ORDER BY e.scout, e.item`);
+    return { ...r, title: 'For an Eagle Court of Honor', note: 'Eagle and the Eagle Palms earned so far, for each Scout whose Eagle is still to be presented. His other badges go to regular Courts of Honor.' };
+  }
+  const r = lib.select(`SELECT e.category, e.item, COUNT(*) AS how_many, GROUP_CONCAT(e.scout, ', ') AS for_scouts FROM earned e
+    WHERE e.status = 'to present' AND e.program <> 'Cub Scouts' AND NOT (${eagleItem} AND ${eagleWait}) GROUP BY e.category, e.item ORDER BY e.category, e.item`);
+  const cub = lib.select("SELECT e.item, GROUP_CONCAT(e.scout, ', ') FROM earned e WHERE e.status = 'to present' AND e.program = 'Cub Scouts' GROUP BY e.item").rows;
+  const eagle = lib.select(`SELECT DISTINCT e.scout FROM earned e WHERE e.status = 'to present' AND ${eagleItem} AND ${eagleWait}`).rows.map((x) => x[0]);
+  const notes = ['Items approved and not yet presented.'];
+  if (eagle.length) notes.push(`Left out: Eagle and Eagle Palms for ${eagle.join(', ')}, whose Eagle is still to be presented (they go to that Scout's own Eagle Court of Honor).`);
+  if (cub.length) notes.push(`Left out: Cub Scout items still showing as not awarded in Scoutbook (presented at the pack crossover, not by the troop): ${cub.map(([i, s]) => `${i} (${s})`).join('; ')}.`);
+  return { ...r, title: 'To buy for the next regular Court of Honor', note: notes.join(' ') };
+}
+
+/** Counts and rankings of what has been earned (approved: to present or presented). */
+function counts(lib, a) {
+  const cat = CATEGORY[String(a.category || 'merit badge').toLowerCase()] || 'merit_badge';
+  const params = [cat];
+  if (String(a.group_by || 'scout') === 'item') {
+    const having = Number(a.scouts_exactly) > 0 ? ` HAVING COUNT(DISTINCT e.scout) = ${Math.floor(Number(a.scouts_exactly))}` : '';
+    const r = lib.select(`SELECT e.item, COUNT(DISTINCT e.scout) AS scouts, GROUP_CONCAT(DISTINCT e.scout) AS which FROM earned e
+      WHERE e.category = ? AND e.status IN ('to present', 'presented') AND e.program <> 'Cub Scouts' GROUP BY e.item${having} ORDER BY scouts ${a.order === 'asc' ? 'ASC' : 'DESC'}, e.item`, params);
+    return { ...r, title: `${cat.replace('_', ' ')}s earned, by item${having ? ` (exactly ${a.scouts_exactly} Scout(s))` : ''}` };
+  }
+  const r = lib.select(`SELECT s.scout, s.current_rank, COUNT(e.item) AS earned FROM scouts s LEFT JOIN earned e ON e.scout = s.scout AND e.category = ? AND e.status IN ('to present', 'presented') AND e.program <> 'Cub Scouts'
+    GROUP BY s.scout ORDER BY earned ${a.order === 'asc' ? 'ASC' : 'DESC'}, CAST(SUBSTR(s.scout, 2) AS INT)${Number(a.limit) > 0 ? ` LIMIT ${Math.floor(Number(a.limit))}` : ''}`, params);
+  return { ...r, title: `${cat.replace('_', ' ')}s earned per Scout` };
+}
+
+function roster(lib) {
+  const r = lib.select(`SELECT s.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank, COALESCE(r.rank, '-') AS working_on FROM scouts s
+    LEFT JOIN rank_readiness r ON r.scout = s.scout AND r.is_next_rank = 1 ORDER BY CAST(SUBSTR(s.scout, 2) AS INT)`);
+  return { ...r, title: 'Troop roster' };
+}
+
+export const UNIT_TOOLS = {
+  troop_roster: roster,
+  advancement_status: advancementStatus,
+  requirement_status: requirementStatus,
+  rank_progress: rankProgress,
+  court_of_honor: courtOfHonor,
+  counts,
+};
+
+const SHOW_MODEL_ROWS = 60;
+/** Run one tool. Returns { n, result, text }: the whole result for the leader's table and a capped text for the model. */
+export function runUnitTool(lib, name, args, n) {
+  const fn = UNIT_TOOLS[name];
+  if (!fn) return null;
+  let result;
+  try { result = fn(lib, args || {}); } catch (e) { result = { columns: [], rows: [], note: `This lookup failed (${String(e.message || e).slice(0, 120)}). Try different parameters.` }; }
+  const head = `RESULT ${n}: ${result.title || name} (${result.rows.length} row(s))`;
+  const body = result.columns.length ? [result.columns.join('\t'), ...result.rows.slice(0, SHOW_MODEL_ROWS).map((r) => r.map((v) => (v === null ? '' : String(v))).join('\t'))].join('\n') : '';
+  const more = result.rows.length > SHOW_MODEL_ROWS ? `\n(${result.rows.length - SHOW_MODEL_ROWS} more rows are in the leader's table; they are not shown to you.)` : '';
+  const how = result.rows.length ? `\nTo show the leader this table, put [[result ${n}]] in your reply.` : '';
+  return { n, result, text: `${head}${result.note ? `\n${result.note}` : ''}${body ? `\n${body}` : ''}${more}${how}` };
+}
+
+/** Replace [[result n]] markers in a reply with Markdown tables of the kept results (codes; names restored on screen). */
+export function placeResults(reply, results) {
+  const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/\|/g, '/').replace(/\n/g, ' ');
+  const table = (r) => {
+    if (!r || !r.columns.length) return '';
+    if (!r.rows.length) return '_(no rows)_';
+    return [`| ${r.columns.map((c) => esc(c).replace(/_/g, ' ')).join(' | ')} |`, `|${r.columns.map(() => '---').join('|')}|`, ...r.rows.map((row) => `| ${row.map(esc).join(' | ')} |`)].join('\n');
+  };
+  return String(reply).replace(/\[\[\s*result\s+(\d+)\s*\]\]/gi, (m, n) => { const r = results.get(Number(n)); return r ? `\n${table(r)}\n` : m; });
+}

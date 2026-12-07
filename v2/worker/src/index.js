@@ -7,6 +7,7 @@ import { handleFeedback, feedbackSummary } from "./feedback.js";
 import { handleInterpret } from "./interpret.js";
 import { handleTroop } from "./troop.js";
 import { handleAgent } from "./agent.js";
+import { handleAgent3 } from "./agent-v3.js";
 import { meteredAi } from "./budget.js";
 import { utcDay } from "./ratelimit.js";
 import { ingest, deleteSource } from "./ingest.js";
@@ -93,14 +94,15 @@ async function route(request, env, deps, url) {
       const r = await handleInterpret(deps, j.value);
       return reply(r.status, r.body);
     }
-    if (pathname === "/api/agent" && method === "POST") {
+    // /api/agent = v2; /api/agent3 = v3 (docs/AGENT-V3-DESIGN.md), built alongside until the eval says which wins.
+    if ((pathname === "/api/agent" || pathname === "/api/agent3") && method === "POST") {
       if (!isAllowedOrigin(request.headers.get("origin"), deps.cfg.allowedExtensionIds) || !isJsonContentType(request.headers.get("content-type"))) {
         return reply(403, errorBody("unauthorized", "Requests must come from the ScouterBot extension."));
       }
       if (!deps.ipSalt) return reply(503, errorBody("not_ready", "The service is not fully configured yet."));
       const j = await readJson(request, 400_000);
       if (j.error) return reply(400, errorBody("bad_request", j.error));
-      const r = await handleAgent(deps, j.value, request.headers.get("cf-connecting-ip") || "unknown");
+      const r = await (pathname === "/api/agent3" ? handleAgent3 : handleAgent)(deps, j.value, request.headers.get("cf-connecting-ip") || "unknown");
       // Neurons this request used (a number only, no content), so the eval can report cost per question.
       if (r.body && typeof r.body === "object" && deps.ai && Number.isFinite(deps.ai.spent)) r.body.neurons = Math.round(deps.ai.spent * 10) / 10;
       const extra = r.status === 429 ? { "retry-after": String(r.body.error.retryAfterSeconds) } : {};

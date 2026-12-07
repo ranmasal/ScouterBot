@@ -45,6 +45,7 @@ export function rankClaims(reply, rows) {
 
 /** PASS / FAIL / ASKED with a reason. ASKED = the agent stopped and showed its readings instead of guessing. */
 export function grade(q, reply, rows) {
+  if (q.check === 'review') return { result: 'REVIEW', why: 'answer saved for the leader to judge' };
   if (/could not confirm an exact answer|could not finish working that out/i.test(reply)) return { result: 'ASKED', why: 'stopped and asked / showed both readings' };
   if (q.rank_claims) { const bad = rankClaims(reply, rows); if (bad) return bad; }
   if (q.check === 'closest') return gradeClosest(q, reply, rows);

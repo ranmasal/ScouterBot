@@ -35,7 +35,7 @@ const LIVE = [
   [/\bwrangler\s+ai\s+(run|generate)/i, 'a wrangler AI run'],
   [/scouterbot[\w.-]*\.workers\.dev\/api\/(agent|chat|troop|interpret)\b/i, 'a call to the live Worker\'s AI routes'],
   // Scripts count only when run with node (reading or searching a file that mentions them is fine).
-  [/\bnode\s[^;&|\n]*\brun-unit\.mjs\b(?![^;&|\n]*--(truth|selftest|estimate|history|regrade)\b)/i, 'eval/run-unit.mjs without --truth / --selftest / --estimate / --history / --regrade (live agent run)'],
+  [/\bnode\s+(?!--check\b)[^;&|\n]*\brun-unit\.mjs\b(?![^;&|\n]*--(truth|selftest|estimate|history|regrade|tools-check|check)\b)/i, 'eval/run-unit.mjs without --truth / --selftest / --estimate / --history / --regrade / --tools-check (live agent run)'],
   [/\bnode\s[^;&|\n]*\brun-interpret\.mjs\b/i, 'eval/run-interpret.mjs (live run)'],
   [/\bnode\s+(?:[^;&|\n]*?[\s\\/])?run\.mjs\b/i, 'eval/run.mjs (live run)'],
   [/(^|[\s;&|"'\\/])(call\s+|\.\\)?RUN-ME-(eval|deploy-and-test)\.cmd/i, 'a RUN-ME script that runs the live eval'],

@@ -4,6 +4,36 @@
 // No DOM, no chrome.* here: the caller supplies post() (the network call), runTool() (the browser tools) and,
 // optionally, beforeRound() (size checks that may ask the leader) and onRound() (progress display).
 import { checkedLookup } from './library/db.js';
+import { runUnitTool, placeResults } from './agent/tools.js';
+
+/** Agent v3: runs the purpose-built tools for one question and keeps every result whole, numbered, for the leader's
+ *  tables. run() returns the text for the model, or null for tools it does not handle (e.g. read_current_page). */
+export function unitTools3(lib) {
+  const results = new Map();
+  let n = 0;
+  return {
+    results,
+    run(name, args) {
+      if (name === 'query_unit_data') {
+        // The last-resort raw query: same read-only guard as v2; kept as a table too, labelled for the leader.
+        const text = lib.query(String((args && args.sql) || ''));
+        const lines = text.split('\n');
+        if (!/row\(s\)$/.test(lines[0] || '')) return text;
+        const num = ++n;
+        const body = lines.slice(1).filter((l) => !/^\(/.test(l));
+        results.set(num, { title: 'Worked out from the raw records', columns: body[0].split('\t'), rows: body.slice(1).map((l) => l.split('\t')), note: '(worked out from the raw records with a free-form query)' });
+        return `RESULT ${num}: worked out from the raw records\n${text}\nTo show the leader this table, put [[result ${num}]] in your reply.`;
+      }
+      const out = runUnitTool(lib, name, args, n + 1);
+      if (!out) return null;
+      n = out.n;
+      results.set(out.n, out.result);
+      return out.text;
+    },
+    /** The reply with every [[result n]] replaced by its table (codes; the side panel restores names on screen). */
+    place(reply) { return placeResults(reply, results); },
+  };
+}
 
 export const AGENT_ROUNDS = 8;
 

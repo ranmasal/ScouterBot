@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runAgentLoop, describeRound, unitLibraryTool } from '../src/agent-loop.js';
+import { runAgentLoop, describeRound, unitLibraryTool, unitTools3 } from '../src/agent-loop.js';
 
 const toolRound = (id, name, args, neurons = 10) => ({
   added: [{ role: 'assistant', content: '', tool_calls: [{ id, function: { name, arguments: JSON.stringify(args) } }] }],
@@ -38,6 +38,24 @@ test('beforeRound can stop the question or replace the conversation (leader chos
   let seen;
   await runAgentLoop({ post: async (b) => { seen = b.messages; return { reply: 'ok' }; }, messages: [{ role: 'user', content: 'old' }, { role: 'user', content: 'new' }], runTool: async () => '', beforeRound: async (m) => ({ messages: m.slice(1) }) });
   assert.deepEqual(seen.map((m) => m.content), ['new']);
+});
+
+test('v3 tools: results are numbered and kept whole; the reply marker becomes the table, unknown markers stay', () => {
+  const rows = [['S1', 'Star', 'Life', 6, 0, 2, 75, 'scoutmaster conference'], ['S3', 'First Class', 'Star', 8, 0, 1, 89, 'board of review']];
+  const lib = {
+    select: () => ({ columns: ['scout', 'current_rank', 'working_on', 'approved', 'awaiting_approval', 'steps_left', 'percent_approved', 'next_step'], rows }),
+    query: () => '1 row(s)\nn\n7',
+  };
+  const t = unitTools3(lib);
+  const text = t.run('rank_progress', { order_by: 'steps left' });
+  assert.match(text, /^RESULT 1: Progress toward next rank \(2 row\(s\)\)/);
+  assert.match(text, /put \[\[result 1\]\]/);
+  assert.match(t.run('query_unit_data', { sql: 'SELECT 7 AS n' }), /^RESULT 2: worked out from the raw records/);
+  assert.equal(t.run('read_current_page', {}), null);
+  const placed = t.place('How I read it.\n[[result 1]]\nAlso [[result 9]].');
+  assert.match(placed, /\| scout \| current rank \| working on \|/);
+  assert.match(placed, /\| S1 \| Star \| Life \| 6 \| 0 \| 2 \| 75 \| scoutmaster conference \|/);
+  assert.match(placed, /\[\[result 9\]\]/, 'a marker with no result is left visible, not silently dropped');
 });
 
 test('network errors are thrown to the caller, not turned into answers', async () => {

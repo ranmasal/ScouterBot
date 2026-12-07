@@ -1,0 +1,18 @@
+{
+  "about": "Agent v3 tool check (no AI): for each unit question, the tool call a correct agent would make. run-unit.mjs --tools-check runs each call on the export, shows the result as the reply table, and grades it with the question's own grader. Proves the tools CAN answer every question exactly; whether the model picks these calls is what the live eval measures.",
+  "calls": {
+    "comm8": { "tool": "requirement_status", "args": { "item": "Communication", "requirement": "8", "status": "not done" } },
+    "ready_smc": { "tool": "rank_progress", "args": { "next_step": "scoutmaster conference" } },
+    "smc_all_approved": { "tool": "rank_progress", "args": { "next_step": "scoutmaster conference" } },
+    "ready_bor": { "tool": "rank_progress", "args": { "next_step": "board of review" } },
+    "closest_not_life": { "tool": "rank_progress", "args": { "exclude_current_rank": "Life", "order_by": "steps left", "with_progress_only": true, "limit": 3 } },
+    "pct50": { "tool": "rank_progress", "args": { "min_percent": 50 }, "reply": "{rows} Scouts are at least 50% approved toward their next rank." },
+    "rank_awaiting": { "tool": "requirement_status", "args": { "category": "rank", "status": "awaiting approval" } },
+    "counselor": { "tool": "advancement_status", "args": { "category": "merit badge", "status": "counselor approved" } },
+    "eagle_req_not_started": { "tool": "advancement_status", "args": { "category": "merit badge", "eagle_required": true, "status": "not started", "exclude_current_rank": "Eagle" } },
+    "most_mb": { "tool": "counts", "args": { "category": "merit badge", "group_by": "scout", "limit": 3 } },
+    "totin_not": { "tool": "advancement_status", "args": { "item": "Totin' Chip", "status": "not earned" } },
+    "mb_one_scout": { "tool": "counts", "args": { "category": "merit badge", "group_by": "item", "scouts_exactly": 1 }, "reply": "{rows} merit badges have been earned by only one Scout." },
+    "court_of_honor": { "tool": "court_of_honor", "args": { "kind": "regular" } }
+  }
+}

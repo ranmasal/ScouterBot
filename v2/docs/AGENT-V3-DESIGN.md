@@ -1,6 +1,12 @@
 # ScouterBot agent v3: replacement design (draft for the leader's approval)
 
-Drafted 2026-12-07. Status: **proposal, nothing built.** Replaces only the agent layer (how the model turns a
+Drafted 2026-12-07. Status: **built 2026-12-07 evening, not yet measured live** (no AI used to build it). Built:
+`extension/src/agent/tools.js` (the six tools), `unitTools3` in `extension/src/agent-loop.js`, `worker/src/agent-v3.js`
++ route `/api/agent3`, the side panel's "Try the new agent (v3, testing)" switch (off by default), and in the eval
+`--agent v3`, `--tools-check` and `--holdout <file>`. Free checks passed: every unit question answered exactly by one
+tool call on both exports; the real v3 Worker code with a scripted model passed 13/13 end to end; guardrail tests
+pass. Decisions taken by default until the leader says otherwise: "closest" supports both readings (the model
+chooses; the eval accepts either); when no tool fits, the raw-records query is used and labelled. Replaces only the agent layer (how the model turns a
 leader's question into lookups and an answer). Everything else in v2 stays: masking and Scout codes, the Scoutbook
 pull, the session records library, policy search over the official guides, the Worker's budget and limits, and the
 eval.

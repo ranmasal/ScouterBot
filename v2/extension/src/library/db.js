@@ -282,6 +282,16 @@ export function createLibrary(SQL) {
       if (values.length > 25) out += '\n(Many rows: for any count, total or ranking, run a COUNT / GROUP BY query instead of counting these rows yourself.)';
       return `${values.length} row(s)\n${out}`;
     },
+    /** Structured read for the purpose-built tools (agent v3): SQL fixed in code, values bound as parameters. */
+    select(sql, params = []) {
+      const st = db.prepare(sql);
+      try {
+        st.bind(params);
+        const columns = st.getColumnNames(), rows = [];
+        while (st.step()) rows.push(st.get());
+        return { columns, rows };
+      } finally { st.free(); }
+    },
     close() { try { db.close(); } catch { /* already closed */ } loaded.clear(); },
   };
 }

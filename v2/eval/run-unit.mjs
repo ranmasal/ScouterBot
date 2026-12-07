@@ -21,7 +21,7 @@ import { grade, selfTest, summarize } from './unit-grade.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const flagValues = new Set(['--only', '--worker', '--origin', '--reps', '--questions', '--resume', '--regrade'].map((k) => opt(k)).filter(Boolean));
+const flagValues = new Set(['--only', '--worker', '--origin', '--reps', '--questions', '--resume', '--regrade', '--agent', '--holdout'].map((k) => opt(k)).filter(Boolean));
 const csvPath = args.find((a) => !a.startsWith('--') && !flagValues.has(a));
 const here = (p) => new URL(p, import.meta.url);
 const HISTORY = here('./runs.jsonl');
@@ -50,7 +50,9 @@ new Function('module', 'exports', 'require', '__dirname', readFileSync(vendor('s
 const SQL = await mod.exports({ wasmBinary: readFileSync(vendor('sql-wasm.wasm')) });
 const { createLibrary } = await import('../extension/src/library/db.js');
 const { maskForTroop } = await import('../extension/src/advancement/digest.js');
-const { runAgentLoop, unitLibraryTool } = await import('../extension/src/agent-loop.js');
+const { runAgentLoop, unitLibraryTool, unitTools3 } = await import('../extension/src/agent-loop.js');
+// --agent v2 (default, /api/agent) or v3 (/api/agent3, purpose-built tools; docs/AGENT-V3-DESIGN.md).
+const agentVersion = opt('--agent') === 'v3' ? 'v3' : 'v2';
 
 const csv = readFileSync(csvPath, 'utf8');
 const lib = createLibrary(SQL);
@@ -60,11 +62,49 @@ const allScouts = rows('SELECT scout FROM scouts ORDER BY scout').map((r) => r[0
 const exportInfo = { file: basename(csvPath), sha: createHash('sha256').update(csv).digest('hex').slice(0, 12) };
 
 const qFile = opt('--questions') ? new URL(opt('--questions'), `file:///${process.cwd().replace(/\\/g, '/')}/`) : here('./unit-questions.json');
-const qset = JSON.parse(readFileSync(qFile, 'utf8'));
+let qset = JSON.parse(readFileSync(qFile, 'utf8'));
+
+// --holdout <file>: the leader's held-out questions in plain words, kept out of Claude's sight. Format:
+//   Q: Who still needs their Firem'n Chit?
+//   A: Alex Avery, Blake Brown          (names, a number, or "nobody"; anything else is saved for the leader to judge)
+// Names become Scout codes here; the runner prints ids and results only, never the questions or answers.
+if (opt('--holdout')) {
+  const text = readFileSync(opt('--holdout'), 'utf8');
+  const items = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*(Q|A)\s*[:.)-]\s*(.*)$/i);
+    if (m && m[1].toUpperCase() === 'Q') items.push({ q: m[2].trim(), a: '' });
+    else if (items.length && line.trim()) { const cur = items[items.length - 1]; const v = (m ? m[2] : line).trim(); if (m || cur.a) cur.a = cur.a ? `${cur.a} ${v}` : v; else cur.q += ` ${v}`; }
+  }
+  const people = [...t.codeOf].map(([s, code]) => ({ code, full: String(s.name || '').toLowerCase().replace(/\s+/g, ' ').trim() }));
+  const byName = (tok) => {
+    const x = tok.toLowerCase().replace(/[.\s]+$/, '').replace(/\s+/g, ' ').trim();
+    const exact = people.filter((p) => p.full === x);
+    if (exact.length === 1) return exact[0].code;
+    const part = people.filter((p) => p.full.split(' ').includes(x) || p.full.startsWith(x + ' ') || p.full.endsWith(' ' + x));
+    return part.length === 1 ? part[0].code : null;
+  };
+  let kinds = { names: 0, number: 0, nobody: 0, review: 0 }, unmatched = 0;
+  const questions = items.filter((x) => x.q).map((x, i) => {
+    const id = `H${i + 1}`, a = x.a.trim();
+    if (/^(nobody|none|no one|no scouts?|zero|0)\.?$/i.test(a)) { kinds.nobody++; return { id, category: 'holdout', q: x.q, check: 'scouts', truth: 'SELECT scout FROM scouts WHERE 0' }; }
+    if (/^\d+\.?$/.test(a)) { kinds.number++; return { id, category: 'holdout', q: x.q, check: 'number', truth: `SELECT ${parseInt(a, 10)}` }; }
+    const toks = a.split(/,|;|\band\b|\n/i).map((s) => s.trim()).filter(Boolean);
+    const codes = toks.map(byName);
+    if (toks.length && codes.every(Boolean)) { kinds.names++; return { id, category: 'holdout', q: x.q, check: 'scouts', truth: codes.map((c) => `SELECT '${c}'`).join(' UNION ALL ') }; }
+    unmatched += codes.filter((c) => !c).length;
+    kinds.review++;
+    return { id, category: 'holdout', q: x.q, check: 'review', answer: a };
+  });
+  qset = { split: 'holdout', questions };
+  console.log(`Held-out file: ${questions.length} question(s): ${kinds.names} answered with names, ${kinds.number} with a number, ${kinds.nobody} with "nobody", ${kinds.review} for you to judge by hand${unmatched ? ` (in those, ${unmatched} part(s) did not match a Scout's name; if one was meant to be a name, check its spelling)` : ''}.`);
+  if (args.includes('--check')) process.exit(0);
+}
 // --resume <run id>: finish a run that stopped early (budget, allowance, refusal). Answers already graded are kept and
 // not paid for again; only skipped and errored (question, rep) pairs run. Needs the same export as the original run.
 const resumeId = opt('--resume');
 const prior = resumeId ? JSON.parse(readFileSync(here(`./runs/${resumeId}/summary.json`), 'utf8')) : null;
+if (prior && (prior.agent || 'v2') !== (opt('--agent') === 'v3' ? 'v3' : 'v2')) { console.error(`Not resumed: run ${resumeId} used agent ${prior.agent || 'v2'}; pass --agent ${prior.agent || 'v2'}.`); process.exit(2); }
 if (prior && prior.export.sha !== exportInfo.sha) { console.error(`Not resumed: run ${resumeId} used export ${prior.export.file} (${prior.export.sha}); this is ${exportInfo.file} (${exportInfo.sha}). Answers from different data cannot be mixed.`); process.exit(2); }
 const priorIds = prior ? new Set(prior.results.map((r) => r.id)) : null;
 const only = opt('--only') ? new Set(opt('--only').split(',')) : priorIds;
@@ -82,17 +122,41 @@ if (args.includes('--truth')) {
       }
       continue;
     }
+    if (q.check === 'review') { console.log(`${q.id.padEnd(22)} (for the leader to judge)`); continue; }
     if (!q.truth) { console.log(`${q.id.padEnd(22)} (policy: ${q.patterns.join(' | ')})`); continue; }
     const r = rows(q.truth).map((x) => x.join(' '));
+    // Held-out answers stay out of sight: counts only.
+    if (split === 'holdout') { console.log(`${q.id.padEnd(22)} ${r.length} row(s)`); continue; }
     console.log(`${q.id.padEnd(22)} ${r.length} row(s): ${r.slice(0, 30).join(', ')}${r.length > 30 ? ' …' : ''}`);
   }
   process.exit(0);
 }
 
-const st = selfTest(set, rows, allScouts);
+// --tools-check (no AI): agent v3's tools, called the way a correct agent would (eval/v3-tool-oracle.json), must
+// answer every unit question exactly. The result table becomes the reply and is graded like a real answer.
+if (args.includes('--tools-check')) {
+  const { runUnitTool, placeResults } = await import('../extension/src/agent/tools.js');
+  const oracle = JSON.parse(readFileSync(here('./v3-tool-oracle.json'), 'utf8')).calls;
+  let bad = 0;
+  for (const q of set) {
+    const c = oracle[q.id];
+    if (!c) { console.log(`skip  ${q.id.padEnd(22)} (not a unit-data question)`); continue; }
+    const out = runUnitTool(lib, c.tool, c.args, 1);
+    const reply = (c.reply ? c.reply.replace('{rows}', out.result.rows.length) + '\n' : '') + placeResults('[[result 1]]', new Map([[1, out.result]]));
+    const g = grade(q, reply, rows);
+    if (g.result !== 'PASS') bad++;
+    console.log(`${g.result.padEnd(5)} ${q.id.padEnd(22)} ${c.tool} -> ${out.result.rows.length} row(s)  ${g.why}`);
+    if (g.result !== 'PASS' || args.includes('--show')) console.log(out.text.split('\n').slice(0, 8).map((l) => '      ' + l.slice(0, 160)).join('\n'));
+  }
+  console.log(bad ? `\n${bad} question(s) the tools do not answer exactly.` : '\nEvery unit question is answered exactly by one tool call.');
+  process.exit(bad ? 1 : 0);
+}
+
+// Questions the leader judges by hand ('review') have no automatic grader to test.
+const st = selfTest(set.filter((q) => q.check !== 'review'), rows, allScouts);
 if (args.includes('--selftest')) {
   console.log(st.lines.join('\n'));
-  console.log(st.problems.length ? `\nGRADER PROBLEMS (${st.problems.length}):\n- ${st.problems.join('\n- ')}` : `\nGraders sound: every ideal answer passes and no wrong answer passes (${set.length} questions).`);
+  console.log(st.problems.length ? `\nGRADER PROBLEMS (${st.problems.length}):\n- ${st.problems.join('\n- ')}` : `\nGraders sound: every ideal answer passes and no wrong answer passes (${set.filter((q) => q.check !== 'review').length} questions${set.some((q) => q.check === 'review') ? `; ${set.filter((q) => q.check === 'review').length} judged by hand` : ''}).`);
   process.exit(st.problems.length ? 1 : 0);
 }
 
@@ -143,7 +207,7 @@ async function ask(question) {
   const masked = maskForTroop(question, t.model, t.codeOf).masked;
   const post = async (body) => {
     let r;
-    try { r = await fetch(`${worker}/api/agent`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ installId, ...body }) }); }
+    try { r = await fetch(`${worker}/api/${agentVersion === 'v3' ? 'agent3' : 'agent'}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ installId, ...body }) }); }
     catch (e) { throw new PlumbingError('network', 0, String(e.message || e)); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
@@ -152,9 +216,12 @@ async function ask(question) {
     }
     return j;
   };
-  const runTool = async (call, a) => unitLibraryTool(lib, call.name, a) ?? (call.name === 'read_current_page' ? 'No page is open.' : 'Unknown tool.');
+  const v3 = agentVersion === 'v3' ? unitTools3(lib) : null;
+  const runTool = async (call, a) => (v3 ? v3.run(call.name, a) : unitLibraryTool(lib, call.name, a)) ?? (call.name === 'read_current_page' ? 'No page is open.' : 'Unknown tool.');
   const out = await runAgentLoop({ post, messages: [{ role: 'user', content: masked }], runTool });
-  return { masked, ...out, reply: out.exhausted ? 'could not finish working that out (rounds ran out)' : out.reply };
+  // v3 replies place result tables with [[result n]]; the eval grades what the leader would see.
+  const reply = out.exhausted ? 'could not finish working that out (rounds ran out)' : v3 ? v3.place(out.reply) : out.reply;
+  return { masked, ...out, reply, rawReply: out.reply };
 }
 
 console.log(`Run ${runId}: ${estimateLine}\nBudget AI_BUDGET_OK=${budget}. Export ${exportInfo.file} (${exportInfo.sha}). Worker ${worker}.\n`);
@@ -185,7 +252,8 @@ for (let rep = 1; rep <= reps; rep++) {
       else if (e.kind === 'rate_limited') stopWhy = `the Worker refused (${e.message}); finish later with --resume ${runId}`;
     }
     results.push(rec);
-    console.log(`${rec.result.padEnd(5)} r${rep} ${q.id.padEnd(22)} ${String(rec.seconds).padStart(3)} s ${String(rec.neurons ?? '-').padStart(6)} n  ${rec.why}`);
+    // Held-out reasons can quote the leader's expected items; keep them out of the console (they stay in the run files).
+    console.log(`${rec.result.padEnd(6)} r${rep} ${q.id.padEnd(22)} ${String(rec.seconds).padStart(3)} s ${String(rec.neurons ?? '-').padStart(6)} n  ${split === 'holdout' ? '' : rec.why}`);
     if (unmetered && !stopWhy) stopWhy = 'the Worker did not report neurons, so the budget cannot be enforced (deploy the Worker)';
   }
 }
@@ -208,7 +276,7 @@ if (stopWhy) console.log(`Stopped early: ${stopWhy}`);
 console.log('\nBy category:');
 for (const [c, v] of Object.entries(perCategory)) console.log(`  ${c.padEnd(14)} ${v.pass}/${v.graded}`);
 
-const summary = { runId, at: new Date().toISOString(), split, worker, export: exportInfo, reps, questions: set.length, graded: graded.length, pass: passN,
+const summary = { runId, at: new Date().toISOString(), agent: agentVersion, split, worker, export: exportInfo, reps, questions: set.length, graded: graded.length, pass: passN,
   passRate, spread, passAtK: Object.values(perQuestion).filter((p) => p.passAtK).length, passHatK: Object.values(perQuestion).filter((p) => p.passHatK).length,
   asked: graded.filter((r) => r.result === 'ASKED').length, errors: results.filter((r) => r.result === 'ERROR').length, skipped: results.filter((r) => r.result === 'SKIP').length,
   // A resumed run's cost is the earlier part plus this part, so the history shows what the whole run cost.

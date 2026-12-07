@@ -1,0 +1,78 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims } from "../src/agent-v3.js";
+
+const memStore = () => { const m = new Map(); return {
+  getUsage: async (day, keys) => Object.fromEntries(keys.map((k) => [k, m.get(k) || 0])),
+  bumpUsage: async (day, keys) => Object.fromEntries(keys.map((k) => { m.set(k, (m.get(k) || 0) + 1); return [k, m.get(k)]; })),
+  searchFts: async () => [],
+}; };
+// Scripted model: each call returns the next response (no AI).
+const deps = (script) => { const seen = []; return { seen, store: memStore(), ipSalt: "s", now: () => new Date("2026-12-07T12:00:00Z"),
+  cfg: { chatModel: "m", dailyCap: 50, ipDailyCap: 50, globalDailyCap: 0, embedDims: 2, embedModel: "e", topK: 5, minScore: 0, expandSections: 0 },
+  vectors: { query: async () => ({ matches: [] }) },
+  ai: { run: async (model, input) => { if (model === "e") return { data: [[0, 1]] }; seen.push(input); return script.shift(); } } }; };
+const call = (name, args = {}, id = `c_${name}`) => ({ choices: [{ message: { content: "", tool_calls: [{ id, type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] });
+const say = (text) => ({ choices: [{ message: { content: text } }] });
+const body = (messages) => ({ installId: "install-12345", messages });
+const Q = { role: "user", content: "Who hasn't earned their Totin' Chip?" };
+const asked = { role: "assistant", content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "advancement_status", arguments: JSON.stringify({ item: "Totin' Chip", status: "not earned" }) } }] };
+const result = { role: "tool", tool_call_id: "c1", name: "advancement_status", content: "RESULT 1: Totin' Chip (not earned) (2 row(s))\nscout\tcurrent_rank\titem\tstatus\tlast_activity\nS2\t\tTotin' Chip\tnot started\t\nS6\tSecond Class\tTotin' Chip\tcompleted, awaiting approval\t2026-05-01\nTo show the leader this table, put [[result 1]] in your reply." };
+
+test("v3: instructions give purpose, information, guardrails; no answer templates; the records hold every Scout", () => {
+  for (const w of ["PURPOSE", "WHERE INFORMATION IS", "GUARDRAILS", "HOW TO WORK"]) assert.ok(AGENT3_SYSTEM.includes(w));
+  assert.match(AGENT3_SYSTEM, /EVERY Scout/);
+  assert.match(AGENT3_SYSTEM, /Never ask the leader for something the records hold/);
+  assert.ok(!/Totin|Court of Honor:|example answer/i.test(AGENT3_SYSTEM.replace(/court_of_honor: what to buy/, "")));
+  const names = TOOLS3.map((t) => t.function.name);
+  for (const n of ["troop_roster", "advancement_status", "requirement_status", "rank_progress", "court_of_honor", "counts", "query_unit_data", "search_official_guides"]) assert.ok(names.includes(n), n);
+});
+
+test("v3: unit tools go back to the extension; the reply places the result table", async () => {
+  const d = deps([call("advancement_status", { item: "Totin' Chip", status: "not earned" }, "c1")]);
+  const r1 = await handleAgent3(d, body([Q]), "ip");
+  assert.equal(r1.body.toolCalls[0].name, "advancement_status");
+  const d2 = deps([say("I read this as Scouts who have not earned it yet (not started, or waiting for approval).\n[[result 1]]")]);
+  const r2 = await handleAgent3(d2, body([Q, asked, result]), "ip");
+  assert.equal(r2.status, 200);
+  assert.match(r2.body.reply, /\[\[result 1\]\]/);
+});
+
+test("v3: asking the leader before looking anything up is sent back (the live failure of 2026-12-07)", async () => {
+  const d = deps([say("Could you tell me which Scouts are in the troop?"), call("troop_roster")]);
+  const r = await handleAgent3(d, body([Q]), "ip");
+  assert.equal(r.body.toolCalls[0].name, "troop_roster");
+  assert.ok(d.seen[1].messages.some((m) => m.role === "user" && /before looking anything up/.test(m.content)));
+});
+
+test("v3: Scout facts must be placed from a result, not retyped; codes not in any result are sent back", async () => {
+  const d = deps([say("S2 and S6 have not earned it."), say("Here they are: [[result 1]]")]);
+  const r = await handleAgent3(d, body([Q, asked, result]), "ip");
+  assert.match(d.seen[1].messages.at(-1).content, /put \[\[result n\]\]/);
+  assert.match(r.body.reply, /\[\[result 1\]\]/);
+  assert.deepEqual(ungroundedScouts("S2, S6 and S9 need it. [[result 1]]", [Q, asked, result]), ["S9"]);
+  const d2 = deps([say("S9 needs it. [[result 1]]"), say("[[result 1]]")]);
+  await handleAgent3(d2, body([Q, asked, result]), "ip");
+  assert.match(d2.seen[1].messages.at(-1).content, /not in any result for this question: S9/);
+});
+
+test("v3: a result number that does not exist is sent back", async () => {
+  const d = deps([say("[[result 4]]"), say("[[result 1]]")]);
+  await handleAgent3(d, body([Q, asked, result]), "ip");
+  assert.match(d.seen[1].messages.at(-1).content, /there is no result 4/);
+});
+
+test("v3: a Star Scout called a Life Scout is caught (the rank he works on is not his rank)", () => {
+  const roster = { role: "tool", tool_call_id: "c2", name: "rank_progress", content: "RESULT 2: Progress (2 row(s))\nscout\tcurrent_rank\tworking_on\nS1\tStar\tLife\nS13\tLife\tEagle" };
+  assert.deepEqual(wrongRankClaims("[[result 2]]\nS1 is a Life Scout, so not included.", [Q, roster]), ["S1 is Star, not Life"]);
+  assert.deepEqual(wrongRankClaims("Life Scouts working on Eagle (S13) are left out.", [Q, roster]), []);
+  assert.deepEqual(wrongRankClaims("S13 is a Life Scout.", [Q, roster]), []);
+});
+
+test("v3: a lookup repeated word for word twice ends the loop with a final, tool-free call", async () => {
+  const args = { item: "Totin' Chip", status: "not earned" };
+  const d = deps([call("advancement_status", args, "c1"), call("advancement_status", args, "c1"), say("[[result 1]]")]);
+  const r = await handleAgent3(d, body([Q, asked, result]), "ip");
+  assert.equal(r.status, 200);
+  assert.equal(d.seen[2].tools, undefined);
+});
