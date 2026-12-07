@@ -1,4 +1,18 @@
-# ScouterBot v2: session handoff (updated 2026-12-07, evening)
+# ScouterBot v2: session handoff (updated 2026-12-07, night)
+
+**Start here (2026-12-08):** agent v3 is BUILT (commit 6a63147, D44, `docs/AGENT-V3-DESIGN.md`) with no AI used, and
+NOT yet measured or deployed. The leader is writing 10-15 held-out questions in a plain text file outside the project
+(format in `eval/README.md`; never open it, use `--holdout <file> --check`). Tomorrow, in order:
+1. **Deploy the Worker** (leader's approval: auto mode blocks `npx wrangler deploy`). Adds `/api/agent3`; v2 unchanged.
+   Check with the empty-request call (free).
+2. **Leader reloads the extension** (mask fix for Scouting titles, v3 switch in Settings, off by default).
+3. **Check the allowance** (`/admin/stats`; Cloudflare's window is rolling, not the UTC day).
+4. **Free checks** on the latest export: `--selftest`, `--tools-check`, `--holdout <file> --check`.
+5. **One v3 question, one try** (state cost, ~150 neurons, get a yes), e.g. `--agent v3 --only totin_not`.
+6. **v3 core run**: 15 x 3 with `--agent v3` (state cost first; v2's was 5,655; finish with `--resume` if cut).
+7. **Held-out**: v3 x 1 (and v2 x 1 for comparison if the budget allows), `--holdout <file>`.
+8. Compare v2 vs v3 on right-every-time (core and held-out); the leader decides whether to switch the default.
+9. Finish the v2 baseline's 8 skipped answers only if still useful (`--resume 20261207-175342`).
 
 **Latest (2026-12-07 evening):** first measured baseline: run `20261207-175342` (core x 3 reps, today's export
 `Troop2020B_Advancement_20261207.csv`): **17/37 graded = 46%** (reps 29-53%), pass^3 4/15, 5,655 neurons, 8 answers
