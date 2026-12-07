@@ -1,0 +1,71 @@
+# ScouterBot v2: rules for working on this project
+
+ScouterBot is a Chrome extension (`extension/`) plus a Cloudflare Worker (`worker/`) that helps Scouting America
+adult leaders. Policy answers come from the indexed official guides (hybrid RAG, cited). Unit answers come from the
+leader's own Scoutbook Plus exports, loaded into an in-browser SQLite session library. Read `docs/HANDOFF.md` first;
+decisions are D1-D42 in `docs/DESIGN.md`.
+
+## How the leader wants it built
+
+- **The LLM reasons and decides.** It gets its purpose, where the information is, the guardrails and the tools.
+  No answer templates, no lists of question types, no canned layouts in prompts. When an answer is wrong, fix the
+  data, the tools, or a guardrail enforced in code. Never add a rule that scripts the answer.
+- **Unit answers are exact.** The export is right there, so nothing is inferred. Facts come from a checked lookup
+  (two independent queries compared by code).
+- **Fix the whole class.** A fix for ranks also covers merit badges and awards (and the other way round).
+- **Surface limits; don't decide for the leader.** Never drop data, history or rows silently. Say there is a limit
+  and let the leader choose.
+- **Evidence before conclusions.** Show the query, row or trajectory line, and let the leader decide what it means,
+  especially on Scoutbook meaning.
+- The leader tests with deliberately unusual questions. Build for questions nobody anticipated.
+
+## Scoutbook terms (the leader's definitions, not guesses)
+
+- **Completed** = done by the Scout, **awaiting approval**. **Approved** = verified by a leader.
+- Merit badge requirements count only with **both** counselor and leader approval. Rank requirements count on
+  **leader** approval.
+- The Eagle Scout board of review and approval go through the **council** (Eagle Scout Application), not Scoutbook.
+- Honor qualifiers exactly: "excluding", "including", "every rank except".
+
+## Cost: the free tier is shared and runs out
+
+- Cloudflare Workers AI free allowance: 10,000 neurons a day, and its window is **not** the UTC day.
+- **No live AI calls without the leader's yes in chat**, with the expected neuron cost stated first. Measure one
+  question before a full run.
+- A hook (`.claude/hooks/guard-installs-and-ai.mjs`) blocks live AI commands unless the command carries
+  `AI_BUDGET_OK=<neurons>`. Add that only after the leader approved that run and its cost.
+- Free checks first: `node eval/run-unit.mjs <export.csv> --truth`, the unit tests, the session library in Node.
+- Do not change the embed model (`@cf/baai/bge-base-en-v1.5`), the Vectorize index (768 dimensions, cosine), chunk
+  IDs or their hashing.
+
+## Privacy
+
+- Scout names never leave the browser. The Worker sees codes (S1...); names are restored only on screen.
+- The Worker never logs message content, page text or history.
+
+## Environment
+
+- **Never install anything into OneDrive** (this repo is in OneDrive). Install to a local folder (the scratchpad
+  or `%LOCALAPPDATA%`) and copy only what the project needs. The guard hook blocks installs under OneDrive.
+- Credentials: use `npx wrangler` commands directly; never guess tokens. The working admin token copy is
+  `worker/.scouterbot-secrets.txt` (never commit it).
+
+## Commands
+
+- Worker tests: `cd worker && npm test`. Deploy: `cd worker && npx wrangler deploy` (after tests pass).
+- Extension tests: `cd extension && node --test test/*.test.js` (4 files need jsdom, which is not installed:
+  markdown, privacy-review, privacy-round3, reader).
+- After any edit to a `.js/.mjs/.cjs` file, a hook (`.claude/hooks/post-edit-check.mjs`) runs `node --check` and the
+  matching suite (jsdom files skipped) and reports failures. Fix them before going on.
+- Write code containing regexes or backslashes with the Edit/Write tools, not heredocs or shell scripts: the shell
+  strips backslashes (`\s` became `s`, `\d` became `d`).
+- After extension changes, the leader reloads the unpacked extension in Chrome.
+
+## Evals
+
+- `eval/unit-questions.json` holds the leader's real questions; truth SQL is computed from the export.
+- **Never edit graders or truth queries to move a number.** The score that counts is the held-out one.
+- Before handing work over: run the free checks; propose (with cost) the live eval that would show the change helped.
+  Report before/after rates, and say what the engineering did versus what the model did on its own.
+- Diagnose before fixing: symptom, three hypotheses, evidence with the exact line, one scoped fix, re-run.
+  Two failures with the same approach means try a fundamentally different one.
