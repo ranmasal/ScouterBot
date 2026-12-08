@@ -48,14 +48,37 @@ test('v3 tools: results are numbered and kept whole; the reply marker becomes th
   };
   const t = unitTools3(lib);
   const text = t.run('rank_progress', { order_by: 'steps left' });
-  assert.match(text, /^RESULT 1: Progress toward next rank \(2 row\(s\)\)/);
+  assert.match(text, /^RESULT 1: Progress toward next rank; Scouts of every rank, Eagle included \(2 row\(s\)\)/, 'the title says who the result covers');
   assert.match(text, /put \[\[result 1\]\]/);
-  assert.match(t.run('query_unit_data', { sql: 'SELECT 7 AS n' }), /^RESULT 2: worked out from the raw records/);
+  assert.match(t.run('query_unit_data', { sql: 'SELECT 7 AS n' }), /Looked around only/, 'one raw query is not a fact the leader is shown');
+  assert.match(t.run('query_unit_data', { sql_a: 'SELECT 7 AS n', sql_b: 'SELECT 7 AS n' }), /^RESULT 2: worked out from the raw records \(checked two ways\)/);
+  const split = unitTools3({ select: lib.select, query: (sql) => (/seven/.test(sql) ? '1 row(s)\nn\n7' : '1 row(s)\nn\n8') });
+  const dis = split.run('query_unit_data', { sql_a: 'SELECT 7 AS seven', sql_b: 'SELECT 8 AS eight' });
+  assert.match(dis, /CHECK: DISAGREE/);
+  assert.doesNotMatch(dis, /RESULT \d/, 'two queries that disagree give nothing to place');
+  assert.equal(split.results.size, 0);
   assert.equal(t.run('read_current_page', {}), null);
   const placed = t.place('How I read it.\n[[result 1]]\nAlso [[result 9]].');
   assert.match(placed, /\| scout \| current rank \| working on \|/);
   assert.match(placed, /\| S1 \| Star \| Life \| 6 \| 0 \| 2 \| 75 \| scoutmaster conference \|/);
   assert.match(placed, /\[\[result 9\]\]/, 'a marker with no result is left visible, not silently dropped');
+});
+
+test('v3 tools: an empty result says which setting emptied it; long results are capped for the model, never for the leader', () => {
+  const cols = ['scout', 'current_rank', 'working_on', 'approved', 'awaiting_approval', 'steps_left', 'percent_approved', 'next_step'];
+  const one = [['S1', 'Star', 'Life', 6, 0, 1, 90, 'scoutmaster conference']];
+  const lib = { select: (sql) => ({ columns: cols, rows: /NOT IN/.test(sql) ? [] : one }) };
+  const t = unitTools3(lib);
+  const text = t.run('rank_progress', { next_step: 'scoutmaster conference', exclude_current_rank: 'Scout, Tenderfoot, Second Class, First Class, Star, Life, Eagle' });
+  assert.match(text, /every rank left out, so no Scout can match \(0 row\(s\)\)/);
+  assert.match(text, /without exclude_current_rank \("Scout, Tenderfoot, Second Class, First Class, Star, Life, Eagle"\): 1 row\(s\)/);
+  assert.match(text, /without next_step \("scoutmaster conference"\): 0 row\(s\)/);
+  const wide = Array.from({ length: 40 }, (_, i) => [`S${i + 1}`, 'Scout', 'x'.repeat(1000)]);
+  const big = unitTools3({ select: () => ({ columns: ['scout', 'current_rank', 'which'], rows: wide }) });
+  const out = big.run('advancement_status', { category: 'merit badge' });
+  assert.ok(out.length < 14000, `model text capped (${out.length} chars)`);
+  assert.match(out, /more row\(s\) are in the leader's table/);
+  assert.equal(big.results.get(1).rows.length, 40, 'the leader\'s table keeps every row');
 });
 
 test('network errors are thrown to the caller, not turned into answers', async () => {

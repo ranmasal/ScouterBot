@@ -26,7 +26,7 @@ WHERE INFORMATION IS
   - rank_progress: each Scout's next rank: approved, awaiting approval, steps left (including the Scoutmaster conference and board of review), percent approved, next step.
   - court_of_honor: what to buy for the next regular Court of Honor, or for an Eagle Court of Honor.
   - counts: how many merit badges / awards / ranks each Scout has earned, or how many Scouts earned each item.
-  - query_unit_data: one read-only SQL query over the raw records, only when no unit tool fits.
+  - query_unit_data: read-only SQL over the raw records, only when no unit tool fits; a fact needs two queries built different ways, compared by the computer.
 - Official sources: search_official_guides (cited as [n]) and get_official_requirements.
 - read_current_page: the page open in the leader's browser, names replaced.
 
@@ -60,6 +60,7 @@ export const TOOLS3 = [
   fn("requirement_status", "Each Scout's status on the official requirements of one item, or of every rank above each Scout's current rank (category rank).", {
     item: s("A merit badge, award or rank"), category: s("rank, to cover the ranks above each Scout's current rank"),
     requirement: s("One requirement number, e.g. 8 or 5a"), status: s("approved | awaiting approval | not done | not approved"),
+    scouts: s("Only these Scout codes, comma-separated"),
     next_rank_only: { type: "boolean", description: "Ranks: only each Scout's next rank" },
   }),
   fn("rank_progress", "Each Scout's NEXT rank: approved, awaiting approval, steps left (every requirement not approved, including the Scoutmaster conference and board of review), percent approved, next step.", {
@@ -67,6 +68,7 @@ export const TOOLS3 = [
     exclude_current_rank: s(`Leave out Scouts holding these ranks: ${RANKS}`), current_rank: s(`Only Scouts holding these ranks: ${RANKS}`),
     min_percent: { type: "number", description: "Only Scouts at or above this percent approved" },
     with_progress_only: { type: "boolean", description: "Only Scouts with at least one requirement approved" },
+    scouts: s("Only these Scout codes, comma-separated"),
     order_by: s("steps left | percent approved"), limit: { type: "number", description: "How many rows" },
   }),
   fn("court_of_honor", "What to buy for a Court of Honor, by the unit's rules (Cub Scout items and a pending Eagle's Eagle items are left out of a regular one and listed in the note).", { kind: s("regular | eagle") }),
@@ -74,7 +76,10 @@ export const TOOLS3 = [
     category: s("merit badge | award | rank"), group_by: s("scout | item"), order: s("desc | asc"),
     scouts_exactly: { type: "number", description: "group_by item: only items earned by exactly this many Scouts" }, limit: { type: "number", description: "How many rows" },
   }),
-  fn("query_unit_data", `Last resort when no unit tool fits: ONE read-only SQLite SELECT over the raw records. Answers built on it are shown to the leader as worked out from the raw records.\n${UNIT_SCHEMA}`, { sql: s("One SELECT (or WITH ... SELECT)") }, ["sql"]),
+  fn("query_unit_data", `Last resort when no unit tool fits: read-only SQLite over the raw records. For a fact give TWO independent SELECTs built different ways; the computer runs both and compares them (CHECK: AGREE or DISAGREE). Only an agreed result can be placed, and it is shown to the leader as worked out from the raw records. sql_a alone is for looking around.\n${UNIT_SCHEMA}`, {
+    interpretation: s("How you read the question: which Scouts, every condition, what to report"),
+    sql_a: s("First SELECT (or WITH ... SELECT)"), sql_b: s("Second SELECT, built a different way"),
+  }, ["sql_a"]),
   V2_BY_NAME.read_current_page,
 ];
 export const BROWSER_TOOLS3 = new Set(["troop_roster", "advancement_status", "requirement_status", "rank_progress", "court_of_honor", "counts", "query_unit_data", "read_current_page"]);
@@ -178,12 +183,16 @@ export async function handleAgent3(deps, b, ip) {
       if (spare && !tools.length && !nudged.has("ask") && /\?\s*$/.test(out.text.trim()) && out.text.length < 900) {
         nudge("ask", "you are asking the leader before looking anything up. The session records hold every Scout and their advancement, and the official sources hold policy: use the tools first. Ask the leader only about something no tool can tell you."); continue;
       }
+      // Answering without looking anything up: policy must come from the official sources, unit facts from the records.
+      if (spare && !tools.length && !nudged.has("look") && !nudged.has("ask") && out.text.length > 300) {
+        nudge("look", "that answer was written without looking anything up. Policy and requirements come from the official sources (search_official_guides, get_official_requirements, cited), and facts about the unit from the unit tools. Look first, then answer. If this question truly needs no lookup, give the same answer again."); continue;
+      }
       const stray = ungroundedScouts(out.text, q);
       if (spare && stray.length && !nudged.has("scouts")) {
         nudge("scouts", `these Scout codes are not in any result for this question: ${stray.slice(0, 8).join(", ")}. Every fact about a Scout must come from a tool result; look it up or leave it out.`); continue;
       }
       if (spare && /\bS\d{1,3}\b/.test(out.text) && results.size && !placed.length && !nudged.has("place")) {
-        nudge("place", `show the leader the rows from the records: put [[result n]] for the result(s) that answer the question (available: ${[...results].join(", ")}). Do not retype rows.`); continue;
+        nudge("place", `show the leader the rows from the records with [[result n]] (available: ${[...results].join(", ")}); do not retype rows. Place a result only if its rows are the answer. If a result also holds rows that are not the answer (other statuses, Scouts you are not naming), call the tool again with settings that keep only the answer (status, scouts, exclude_current_rank, limit, ...) and place that new result.`); continue;
       }
       const missing = placed.filter((p) => !results.has(p));
       if (spare && missing.length && !nudged.has("missing")) { nudge("missing", `there is no result ${missing.join(", ")} for this question; use one of: ${[...results].join(", ") || "none (look it up first)"}.`); continue; }

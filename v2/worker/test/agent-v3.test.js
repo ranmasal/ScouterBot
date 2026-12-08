@@ -38,6 +38,18 @@ test("v3: unit tools go back to the extension; the reply places the result table
   assert.match(r2.body.reply, /\[\[result 1\]\]/);
 });
 
+test("v3: a long answer written without any lookup is sent back once to look first (texting, 2026-12-08)", async () => {
+  const general = "Generally speaking, yes, you can text a Scout privately, but follow your unit's rules. ".repeat(5);
+  const d = deps([say(general), call("search_official_guides", { query: "texting a Scout" }), say("The guides found nothing on texting; I could not check it.")]);
+  const r = await handleAgent3(d, body([{ role: "user", content: "Can I text a Scout privately?" }]), "ip");
+  assert.ok(d.seen[1].messages.some((m) => m.role === "user" && /written without looking anything up/.test(m.content)));
+  assert.equal(r.status, 200);
+  const short = deps([say("You're welcome!")]);
+  const ok = await handleAgent3(short, body([{ role: "user", content: "Thanks!" }]), "ip");
+  assert.equal(ok.body.reply, "You're welcome!", "a short reply that needs no lookup is not sent back");
+  assert.equal(short.seen.length, 1);
+});
+
 test("v3: asking the leader before looking anything up is sent back (the live failure of 2026-12-07)", async () => {
   const d = deps([say("Could you tell me which Scouts are in the troop?"), call("troop_roster")]);
   const r = await handleAgent3(d, body([Q]), "ip");
@@ -48,7 +60,8 @@ test("v3: asking the leader before looking anything up is sent back (the live fa
 test("v3: Scout facts must be placed from a result, not retyped; codes not in any result are sent back", async () => {
   const d = deps([say("S2 and S6 have not earned it."), say("Here they are: [[result 1]]")]);
   const r = await handleAgent3(d, body([Q, asked, result]), "ip");
-  assert.match(d.seen[1].messages.at(-1).content, /put \[\[result n\]\]/);
+  assert.match(d.seen[1].messages.at(-1).content, /with \[\[result n\]\]/);
+  assert.match(d.seen[1].messages.at(-1).content, /call the tool again with settings that keep only the answer/, 'a result holding more than the answer is re-run narrower, not placed whole');
   assert.match(r.body.reply, /\[\[result 1\]\]/);
   assert.deepEqual(ungroundedScouts("S2, S6 and S9 need it. [[result 1]]", [Q, asked, result]), ["S9"]);
   const d2 = deps([say("S9 needs it. [[result 1]]"), say("[[result 1]]")]);

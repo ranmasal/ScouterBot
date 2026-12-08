@@ -70,8 +70,8 @@ function advancementStatus(lib, a) {
   const words = (col) => `CASE ${col} ${Object.entries(STATUS_WORDS).map(([k, v]) => `WHEN '${k}' THEN '${v}'`).join(' ')} ELSE ${col} END`;
   let r;
   if (group === 'item') r = lib.select(`SELECT i.item, ${words('i.status')} AS status, COUNT(*) AS scouts, GROUP_CONCAT(i.scout, ', ') AS which ${base} GROUP BY i.item, i.status ORDER BY i.item`, params);
-  else if (group === 'scout' && !a.item) r = lib.select(`SELECT i.scout, s.current_rank, COUNT(*) AS items, GROUP_CONCAT(i.item || ' (' || ${words('i.status')} || ')', '; ') AS which ${base} GROUP BY i.scout ORDER BY ${order}`, params);
-  else r = lib.select(`SELECT i.scout, s.current_rank, i.item, ${words('i.status')} AS status, i.last_activity ${base} ORDER BY ${order}, i.item`, params);
+  else if (group === 'scout' && !a.item) r = lib.select(`SELECT i.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank, COUNT(*) AS items, GROUP_CONCAT(i.item || ' (' || ${words('i.status')} || ')', '; ') AS which ${base} GROUP BY i.scout ORDER BY ${order}`, params);
+  else r = lib.select(`SELECT i.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank, i.item, ${words('i.status')} AS status, i.last_activity ${base} ORDER BY ${order}, i.item`, params);
   return { ...r, title: `${title}${a.status ? ` (${a.status})` : ''}` };
 }
 
@@ -84,6 +84,8 @@ function requirementStatus(lib, a) {
   const where = [], params = [];
   if (st.length) { where.push(`p.status IN (${placeholders(st.length)})`); params.push(...st); }
   if (a.requirement) { where.push('LOWER(p.requirement) = LOWER(?)'); params.push(String(a.requirement).replace(/^req(uirement)?\s*/i, '')); }
+  const scouts = list(a.scouts).filter((c) => /^S\d{1,3}$/.test(c));
+  if (scouts.length) { where.push(`p.scout IN (${placeholders(scouts.length)})`); params.push(...scouts); }
   const order = 'CAST(SUBSTR(p.scout, 2) AS INT)';
   if (cat === 'rank' || (a.item && ranksIn(a.item).length)) {
     if (a.item) { where.push('p.rank = ?'); params.push(ranksIn(a.item)[0]); }
@@ -113,6 +115,8 @@ function rankProgress(lib, a) {
   if (only.length) { where.push(`r.current_rank IN (${placeholders(only.length)})`); params.push(...only); }
   if (Number.isFinite(Number(a.min_percent)) && a.min_percent !== undefined && a.min_percent !== '') { where.push('r.pct_approved >= ?'); params.push(Number(a.min_percent)); }
   if (a.with_progress_only) where.push('r.approved > 0');
+  const scouts = list(a.scouts).filter((c) => /^S\d{1,3}$/.test(c));
+  if (scouts.length) { where.push(`r.scout IN (${placeholders(scouts.length)})`); params.push(...scouts); }
   const order = /step/i.test(a.order_by || '') ? '(r.requirements - r.approved) ASC, r.pct_approved DESC' : /percent|pct/i.test(a.order_by || '') ? 'r.pct_approved DESC, (r.requirements - r.approved) ASC' : 'CAST(SUBSTR(r.scout, 2) AS INT)';
   const limit = Number(a.limit) > 0 ? ` LIMIT ${Math.min(200, Math.floor(Number(a.limit)))}` : '';
   const r = lib.select(`SELECT r.scout, COALESCE(r.current_rank, 'no rank yet') AS current_rank, r.rank AS working_on, r.approved, r.completed AS awaiting_approval,
@@ -150,7 +154,7 @@ function counts(lib, a) {
       WHERE e.category = ? AND e.status IN ('to present', 'presented') AND e.program <> 'Cub Scouts' GROUP BY e.item${having} ORDER BY scouts ${a.order === 'asc' ? 'ASC' : 'DESC'}, e.item`, params);
     return { ...r, title: `${cat.replace('_', ' ')}s earned, by item${having ? ` (exactly ${a.scouts_exactly} Scout(s))` : ''}` };
   }
-  const r = lib.select(`SELECT s.scout, s.current_rank, COUNT(e.item) AS earned FROM scouts s LEFT JOIN earned e ON e.scout = s.scout AND e.category = ? AND e.status IN ('to present', 'presented') AND e.program <> 'Cub Scouts'
+  const r = lib.select(`SELECT s.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank, COUNT(e.item) AS earned FROM scouts s LEFT JOIN earned e ON e.scout = s.scout AND e.category = ? AND e.status IN ('to present', 'presented') AND e.program <> 'Cub Scouts'
     GROUP BY s.scout ORDER BY earned ${a.order === 'asc' ? 'ASC' : 'DESC'}, CAST(SUBSTR(s.scout, 2) AS INT)${Number(a.limit) > 0 ? ` LIMIT ${Math.floor(Number(a.limit))}` : ''}`, params);
   return { ...r, title: `${cat.replace('_', ' ')}s earned per Scout` };
 }
@@ -171,16 +175,49 @@ export const UNIT_TOOLS = {
 };
 
 const SHOW_MODEL_ROWS = 60;
+const SHOW_MODEL_CHARS = 12000; // same cap as a raw query; the leader's table always has every row
+// Settings that narrow a result. When a result comes back empty, each is tried alone without it, so the model (and the
+// leader) can see which setting emptied it instead of reading "no rows" as "no Scouts".
+const NARROWING = ['exclude_current_rank', 'current_rank', 'scouts', 'status', 'next_step', 'requirement', 'min_percent', 'with_progress_only', 'eagle_required', 'scouts_exactly'];
+const RANK_SCOPED = new Set(['advancement_status', 'rank_progress']);
+
+/** Which Scouts a result covers, said plainly in its title (so a reply cannot claim a filter that was not applied). */
+function scopeOf(name, a) {
+  if (!RANK_SCOPED.has(name)) return '';
+  const only = list(a.scouts).filter((c) => /^S\d{1,3}$/.test(c));
+  if (only.length) return `only ${only.join(', ')}`;
+  const ex = ranksIn(a.exclude_current_rank), inc = ranksIn(a.current_rank);
+  if (ex.length === RANKS.length) return 'every rank left out, so no Scout can match';
+  if (inc.length) return `only Scouts holding ${inc.join(', ')}`;
+  if (ex.length) return `Scouts of every rank except ${ex.join(', ')}`;
+  return 'Scouts of every rank, Eagle included';
+}
+
 /** Run one tool. Returns { n, result, text }: the whole result for the leader's table and a capped text for the model. */
 export function runUnitTool(lib, name, args, n) {
   const fn = UNIT_TOOLS[name];
   if (!fn) return null;
-  let result;
-  try { result = fn(lib, args || {}); } catch (e) { result = { columns: [], rows: [], note: `This lookup failed (${String(e.message || e).slice(0, 120)}). Try different parameters.` }; }
+  const a = args || {};
+  const run = (x) => { try { return fn(lib, x); } catch (e) { return { columns: [], rows: [], note: `This lookup failed (${String(e.message || e).slice(0, 120)}). Try different parameters.` }; } };
+  const result = run(a);
+  const scope = scopeOf(name, a);
+  if (scope) result.title = `${result.title || name}; ${scope}`;
+  if (!result.rows.length && result.columns.length) {
+    const without = NARROWING.filter((k) => a[k] !== undefined && a[k] !== '' && a[k] !== false)
+      .map((k) => { const x = { ...a }; delete x[k]; return `without ${k} (${JSON.stringify(a[k])}): ${run(x).rows.length} row(s)`; });
+    if (without.length) result.note = `${result.note ? `${result.note} ` : ''}No rows match all these settings together. Each setting left out in turn: ${without.join('; ')}.`;
+  }
   const head = `RESULT ${n}: ${result.title || name} (${result.rows.length} row(s))`;
-  const body = result.columns.length ? [result.columns.join('\t'), ...result.rows.slice(0, SHOW_MODEL_ROWS).map((r) => r.map((v) => (v === null ? '' : String(v))).join('\t'))].join('\n') : '';
-  const more = result.rows.length > SHOW_MODEL_ROWS ? `\n(${result.rows.length - SHOW_MODEL_ROWS} more rows are in the leader's table; they are not shown to you.)` : '';
-  const how = result.rows.length ? `\nTo show the leader this table, put [[result ${n}]] in your reply.` : '';
+  let shown = 0, chars = 0;
+  const lines = [];
+  for (const r of result.rows.slice(0, SHOW_MODEL_ROWS)) {
+    const line = r.map((v) => (v === null ? '' : String(v))).join('\t');
+    if (chars + line.length > SHOW_MODEL_CHARS) break;
+    lines.push(line); chars += line.length + 1; shown++;
+  }
+  const body = result.columns.length ? [result.columns.join('\t'), ...lines].join('\n') : '';
+  const more = result.rows.length > shown ? `\n(${result.rows.length - shown} more row(s) are in the leader's table; they are not shown to you. Narrow the settings to see them.)` : '';
+  const how = result.rows.length ? `\nTo show the leader this table, put [[result ${n}]] in your reply. Place it only if its rows are the answer; if it also holds rows that are not (other statuses, Scouts you are not naming), call the tool again with settings that keep only the answer, and place that result.` : '';
   return { n, result, text: `${head}${result.note ? `\n${result.note}` : ''}${body ? `\n${body}` : ''}${more}${how}` };
 }
 

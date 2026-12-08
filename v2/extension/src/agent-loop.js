@@ -15,14 +15,18 @@ export function unitTools3(lib) {
     results,
     run(name, args) {
       if (name === 'query_unit_data') {
-        // The last-resort raw query: same read-only guard as v2; kept as a table too, labelled for the leader.
-        const text = lib.query(String((args && args.sql) || ''));
-        const lines = text.split('\n');
-        if (!/row\(s\)$/.test(lines[0] || '')) return text;
+        // The last-resort raw query (D40 self-check, as in v2): two queries built different ways, compared by code.
+        // Only an agreed result becomes a table the leader sees; one query alone is looking around, not a fact.
+        const a = args || {};
+        const sqlA = String(a.sql_a || a.sql || '');
+        if (!a.sql_b) return `${lib.query(sqlA)}\n(Looked around only: nothing here can be placed for the leader. For a fact, call query_unit_data with sql_a and sql_b, two queries built different ways; the computer compares them.)`;
+        const checked = checkedLookup(lib, { sql_a: sqlA, sql_b: a.sql_b });
+        if (!/^CHECK: AGREE/.test(checked)) return `${checked}\n(No result to place: the two queries disagree. Read both, decide which reading of the question is right, and try again, or use a unit tool.)`;
+        const lines = lib.query(sqlA, { maxRows: 100000, maxChars: 10_000_000 }).split('\n').filter((l) => !/^\(/.test(l));
+        if (!/row\(s\)$/.test(lines[0] || '')) return checked;
         const num = ++n;
-        const body = lines.slice(1).filter((l) => !/^\(/.test(l));
-        results.set(num, { title: 'Worked out from the raw records', columns: body[0].split('\t'), rows: body.slice(1).map((l) => l.split('\t')), note: '(worked out from the raw records with a free-form query)' });
-        return `RESULT ${num}: worked out from the raw records\n${text}\nTo show the leader this table, put [[result ${num}]] in your reply.`;
+        results.set(num, { title: 'Worked out from the raw records', columns: lines[1].split('\t'), rows: lines.slice(2).map((l) => l.split('\t')), note: '(worked out from the raw records with two free-form queries that agreed)' });
+        return `RESULT ${num}: worked out from the raw records (checked two ways)\n${checked}\nTo show the leader this table, put [[result ${num}]] in your reply.`;
       }
       const out = runUnitTool(lib, name, args, n + 1);
       if (!out) return null;
