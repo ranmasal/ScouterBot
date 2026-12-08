@@ -86,7 +86,9 @@ if (opt('--holdout')) {
   };
   let kinds = { names: 0, number: 0, nobody: 0, review: 0 }, unmatched = 0;
   const questions = items.filter((x) => x.q).map((x, i) => {
-    const id = `H${i + 1}`, a = x.a.trim();
+    const id = `H${i + 1}`;
+    // An answer left blank, or still the example line from the instructions, means "the leader judges this by hand".
+    const a = /names separated by commas|a number, or ["“]?nobody/i.test(x.a) ? '' : x.a.trim();
     if (/^(nobody|none|no one|no scouts?|zero|0)\.?$/i.test(a)) { kinds.nobody++; return { id, category: 'holdout', q: x.q, check: 'scouts', truth: 'SELECT scout FROM scouts WHERE 0' }; }
     if (/^\d+\.?$/.test(a)) { kinds.number++; return { id, category: 'holdout', q: x.q, check: 'number', truth: `SELECT ${parseInt(a, 10)}` }; }
     const toks = a.split(/,|;|\band\b|\n/i).map((s) => s.trim()).filter(Boolean);
