@@ -127,10 +127,13 @@ export function maskForTroop(text, model, codeOf) {
     const rep = codes.size === 1 ? [...codes][0] : `(${[...codes].join(' or ')})`;
     masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu'), rep);
   }
-  const rest = maskForInterpret(masked, { badgeNames: [...model.meritBadges.values()] });
+  // Every rank, merit badge and award name in the records is an item, never a person (2026-12-08: "Cyber Chip" was hidden).
+  const itemNames = new Set(model.meritBadges.values());
+  for (const s of model.scouts) for (const i of s.items) itemNames.add(/Requirements$/.test(i.type) ? i.type : i.adv);
+  const rest = maskForInterpret(masked, { badgeNames: [...itemNames] });
   const nameOf = new Map([...codeOf].map(([s, c]) => [c, s.name]));
   const restore = (s) => rest.restore(String(s).replace(/\bS(\d{1,3})\b/g, (m) => nameOf.get(m) ?? m));
-  return { masked: rest.masked, restore };
+  return { masked: rest.masked, restore, hidden: rest.hidden };
 }
 
 /** Swap codes in the AI's reply back to names (codes the digest never used are left alone). */

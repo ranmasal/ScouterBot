@@ -62,6 +62,15 @@ test('mask: roster names (any case) and name-like words hidden; months, ranks an
   assert.equal(maskForInterpret('Who still needs Tenderfoot 5a?').masked, 'Who still needs Tenderfoot 5a?');
 });
 
+test('mask: Scoutbook terms, item names from the records and group names stay; what was hidden is reported (held-out run, 2026-12-08)', () => {
+  for (const q of ['Who needs to finish their Cyber Chip?', 'Who has no service hours in Scoutbook Plus this year?', 'Who is in the Flaming Arrows patrol?', 'Who is in the Bobcat Den?'])
+    assert.equal(maskForInterpret(q).masked, q);
+  assert.equal(maskForInterpret('Who has the Quokka Medal?', { badgeNames: ['Quokka Medal'] }).masked, 'Who has the Quokka Medal?', 'an item name in the records is kept');
+  const r = maskForInterpret('Did Jordan Quist finish?');
+  assert.equal(r.masked, 'Did Person 1 finish?');
+  assert.deepEqual(r.hidden, [{ placeholder: 'Person 1', original: 'Jordan Quist' }]);
+});
+
 test('ranking/totals honour the status filter: awarded only vs all completed', () => {
   const all = runPlan({ op: 'ranking', of: 'merit_badge', order: 'most', by: 'item', limit: 5, status: 'completed' }, m);
   assert.match(all, /\*\*Most popular merit badge \(earned\): First Aid\*\*, 2 Scouts \(out of 3\)/);

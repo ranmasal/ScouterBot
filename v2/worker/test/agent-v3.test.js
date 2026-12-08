@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims } from "../src/agent-v3.js";
+import { handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows } from "../src/agent-v3.js";
 
 const memStore = () => { const m = new Map(); return {
   getUsage: async (day, keys) => Object.fromEntries(keys.map((k) => [k, m.get(k) || 0])),
@@ -69,6 +69,17 @@ test("v3: Scout facts must be placed from a result, not retyped; codes not in an
   assert.match(d2.seen[1].messages.at(-1).content, /not in any result for this question: S9/);
 });
 
+test("v3: a table of Scouts typed by the model is sent back once; the records say what they lack (held-out run, 2026-12-08)", async () => {
+  assert.match(AGENT3_SYSTEM, /do not hold/);
+  assert.match(AGENT3_SYSTEM, /service hours/);
+  assert.deepEqual(typedScoutRows("How I read it.\n[[result 1]]\n| scout | status |\n|---|---|\n| S2 | not started |"), ["| S2 | not started |"]);
+  assert.deepEqual(typedScoutRows("[[result 1]]\n| item | count |\n| Swimming | 3 |"), []);
+  const d = deps([say("[[result 1]]\n\n| scout | status |\n|---|---|\n| S2 | not started |"), say("[[result 1]]")]);
+  const r = await handleAgent3(d, body([Q, asked, result]), "ip");
+  assert.match(d.seen[1].messages.at(-1).content, /table you typed yourself/);
+  assert.equal(r.body.reply, "[[result 1]]");
+});
+
 test("v3: a result number that does not exist is sent back", async () => {
   const d = deps([say("[[result 4]]"), say("[[result 1]]")]);
   await handleAgent3(d, body([Q, asked, result]), "ip");
@@ -80,6 +91,17 @@ test("v3: a Star Scout called a Life Scout is caught (the rank he works on is no
   assert.deepEqual(wrongRankClaims("[[result 2]]\nS1 is a Life Scout, so not included.", [Q, roster]), ["S1 is Star, not Life"]);
   assert.deepEqual(wrongRankClaims("Life Scouts working on Eagle (S13) are left out.", [Q, roster]), []);
   assert.deepEqual(wrongRankClaims("S13 is a Life Scout.", [Q, roster]), []);
+});
+
+test("v3: a repeat with its settings reordered is still a repeat; a last answer that only announces a lookup is asked once more (H11, 2026-12-08)", async () => {
+  const reordered = { status: "not earned", item: "Totin' Chip" };
+  const d = deps([call("advancement_status", reordered, "c2"), call("advancement_status", reordered, "c3"), say("I'll check which Scouts have not earned it."), say("[[result 1]]")]);
+  const r = await handleAgent3(d, body([Q, asked, result]), "ip");
+  const last = d.seen.at(-1).messages;
+  assert.equal(last.filter((m) => m.role === "tool" && /You already ran exactly this/.test(m.content)).length, 2);
+  assert.equal(d.seen[2].tools, undefined, "two repeats end the lookups");
+  assert.ok(last.some((m) => /no more lookups are possible\. Answer the question now/.test(m.content)));
+  assert.equal(r.body.reply, "[[result 1]]");
 });
 
 test("v3: a lookup repeated word for word twice ends the loop with a final, tool-free call", async () => {

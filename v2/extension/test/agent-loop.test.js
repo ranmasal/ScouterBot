@@ -51,7 +51,8 @@ test('v3 tools: results are numbered and kept whole; the reply marker becomes th
   assert.match(text, /^RESULT 1: Progress toward next rank; Scouts of every rank, Eagle included \(2 row\(s\)\)/, 'the title says who the result covers');
   assert.match(text, /put \[\[result 1\]\]/);
   assert.match(t.run('query_unit_data', { sql: 'SELECT 7 AS n' }), /Looked around only/, 'one raw query is not a fact the leader is shown');
-  assert.match(t.run('query_unit_data', { sql_a: 'SELECT 7 AS n', sql_b: 'SELECT 7 AS n' }), /^RESULT 2: worked out from the raw records \(checked two ways\)/);
+  assert.match(t.run('query_unit_data', { sql_a: 'SELECT 7 AS n', sql_b: 'select  7 as n;' }), /sql_b is the same query as sql_a/, 'the same query twice checks nothing');
+  assert.match(t.run('query_unit_data', { sql_a: 'SELECT 7 AS n', sql_b: 'SELECT 3 + 4 AS n' }), /^RESULT 2: worked out from the raw records \(checked two ways\)/);
   const split = unitTools3({ select: lib.select, query: (sql) => (/seven/.test(sql) ? '1 row(s)\nn\n7' : '1 row(s)\nn\n8') });
   const dis = split.run('query_unit_data', { sql_a: 'SELECT 7 AS seven', sql_b: 'SELECT 8 AS eight' });
   assert.match(dis, /CHECK: DISAGREE/);
@@ -79,6 +80,23 @@ test('v3 tools: an empty result says which setting emptied it; long results are 
   assert.ok(out.length < 14000, `model text capped (${out.length} chars)`);
   assert.match(out, /more row\(s\) are in the leader's table/);
   assert.equal(big.results.get(1).rows.length, 40, 'the leader\'s table keeps every row');
+});
+
+test('v3 tools: the roster narrows by rank; advancement_status takes several items, every category and "at least N of them" (held-out run, 2026-12-08)', () => {
+  const seen = [];
+  const lib = { select: (sql, params) => { seen.push([sql, params]); return /DISTINCT category, item/.test(sql) ? { columns: ['category', 'item'], rows: [['merit_badge', 'Swimming'], ['merit_badge', 'Hiking']] } : /eagle_required IS NULL/.test(sql) ? { columns: ['item'], rows: [['Citizenship in Society']] } : { columns: ['scout', 'current_rank', 'items', 'which'], rows: [['S1', 'Star', 2, 'x']] }; } };
+  const t = unitTools3(lib);
+  assert.match(t.run('troop_roster', { current_rank: 'First Class' }), /only Scouts holding First Class/);
+  assert.match(seen.at(-1)[0], /s\.current_rank IN \(\?\)/);
+  assert.deepEqual(seen.at(-1)[1], ['First Class']);
+  t.run('advancement_status', { items: 'Swimming, Hiking', status: 'earned', min_items: 2 });
+  assert.match(seen.at(-1)[0], /HAVING COUNT\(\*\) >= 2/);
+  assert.deepEqual(seen.at(-1)[1].slice(0, 2), ['merit_badge|Swimming', 'merit_badge|Hiking']);
+  const all = t.run('advancement_status', { category: 'all', status: 'awaiting approval', group_by: 'none' });
+  assert.doesNotMatch(seen.at(-1)[0], /i\.category = \?/);
+  assert.match(seen.at(-1)[0], /AS category/);
+  assert.match(all, /requirement_status \(category rank\)/, 'rank requirements awaiting approval are pointed to');
+  assert.match(t.run('advancement_status', { category: 'merit badge', eagle_required: true }), /not counted as Eagle-required here \(the leader decides whether they count\): Citizenship in Society/);
 });
 
 test('network errors are thrown to the caller, not turned into answers', async () => {

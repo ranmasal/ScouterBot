@@ -299,6 +299,12 @@ async function askAgent(text) {
   const masking = m ? maskForTroop(text, m, state.adv.dg.codeOf) : maskForInterpret(text, {});
   const show = (s) => masking.restore(state.adv ? restoreCodes(s, state.adv.dg.nameOf) : s);
   addUser(text);
+  // Say what was hidden as a possible name, so a wrongly hidden word (an item, a patrol) is visible, not silent.
+  if (masking.hidden && masking.hidden.length) {
+    const n = document.createElement('div'); n.className = 'tag';
+    n.textContent = `Hidden from the AI as possible names: ${masking.hidden.map((h) => `"${h.original}"`).join(', ')}. If one of these is not a person, rephrase it (for example add "merit badge" or "patrol" after it).`;
+    $('log').appendChild(n);
+  }
   $('input').value = '';
   let histLeft = state.agentHist.length; // earlier-chat messages at the front, which may be trimmed
   let usedTroop = false;

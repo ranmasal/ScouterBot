@@ -19,9 +19,10 @@ Help the leader run their unit: official policy and requirements, where their ow
 
 WHERE INFORMATION IS
 - The unit's records for this session: EVERY Scout in the unit (as codes like S12), their current rank, their status on every rank, merit badge and award, their recorded requirements, their progress toward their next rank, and what is waiting to be presented. Pulled from Scoutbook Plus on the leader's computer. You never need the leader to list Scouts or look anything up for you.
+- What the records do not hold: they are Scoutbook's advancement export only (ranks, merit badges, awards and their requirements). They have no patrols or dens, positions held, camping nights, service hours, hiking miles, attendance, dues, Order of the Arrow membership or personal details. Where a requirement covers one of these (for example nights of camping or hours of service), the records show only that requirement's status, not the count itself.
 - Unit tools (computed exactly from those records by Scoutbook's rules):
-  - troop_roster: every Scout, current rank, rank being worked on.
-  - advancement_status: each Scout's status on one item (badge, award or rank, any spelling) or on a whole category; statuses are earned, not earned, awaiting approval, counselor approved (merit badges: the leader still has to approve), in progress, started, not started.
+  - troop_roster: every Scout (or those holding given ranks), current rank, rank being worked on.
+  - advancement_status: each Scout's status on one item (badge, award or rank, any spelling), several items, a whole category or every category; statuses are earned, not earned, awaiting approval, counselor approved (merit badges: the leader still has to approve), in progress, started, not started.
   - requirement_status: each Scout's status on the official requirements of one item, or of the ranks above each Scout's current rank.
   - rank_progress: each Scout's next rank: approved, awaiting approval, steps left (including the Scoutmaster conference and board of review), percent approved, next step.
   - court_of_honor: what to buy for the next regular Court of Honor, or for an Eagle Court of Honor.
@@ -47,10 +48,14 @@ const RANKS = "Scout, Tenderfoot, Second Class, First Class, Star, Life, Eagle (
 export const TOOLS3 = [
   V2_BY_NAME.search_official_guides,
   V2_BY_NAME.get_official_requirements,
-  fn("troop_roster", "Every Scout in the unit: code, current rank, rank being worked on.", {}),
-  fn("advancement_status", "Each Scout's status on one item or a whole category, in Scoutbook's terms.", {
+  fn("troop_roster", "Every Scout in the unit: code, current rank, rank being worked on.", {
+    current_rank: s(`Only Scouts holding these ranks: ${RANKS}`), exclude_current_rank: s(`Leave out Scouts holding these ranks: ${RANKS}`),
+  }),
+  fn("advancement_status", "Each Scout's status on one item, several items, or a whole category (or every category), in Scoutbook's terms.", {
     item: s("A merit badge, award or rank, any spelling (e.g. Totin' Chip, First Aid, Star). Leave out to cover a whole category."),
-    category: s("merit badge | award | rank (needed when no item is given)"),
+    items: s("Several items, comma-separated, instead of item"),
+    category: s("merit badge | award | rank | all (needed when no item is given)"),
+    min_items: { type: "number", description: "One row per Scout: only Scouts with at least this many of the matching items (after the status filter)" },
     eagle_required: { type: "boolean", description: "Merit badges: only Eagle-required ones" },
     status: s("earned | not earned | awaiting approval | counselor approved | in progress | started | not started"),
     exclude_current_rank: s(`Leave out Scouts holding these ranks: ${RANKS}`),
@@ -117,6 +122,11 @@ export function ungroundedScouts(reply, questionMessages) {
   return [...new Set(prose.match(/\bS\d{1,3}\b/g) || [])].filter((c) => !seen.has(c));
 }
 
+/** Markdown table rows the model typed that name a Scout code (placed [[result n]] tables are drawn later, so never match). */
+export function typedScoutRows(reply) {
+  return String(reply).split("\n").map((l) => l.trim()).filter((l) => /^\|.*\|$/.test(l) && /\bS\d{1,3}\b/.test(l));
+}
+
 /** Current ranks known from this question's results (tables with scout and current_rank columns). */
 function knownRanks(questionMessages) {
   const ranks = new Map();
@@ -157,17 +167,25 @@ export async function handleAgent3(deps, b, ip) {
   const sources = Array.isArray(b.sources) ? b.sources.slice(0, 40).filter((x) => x && Number.isInteger(x.id)).map((x) => ({ id: x.id, title: String(x.title || "").slice(0, 200), section: String(x.section || "").slice(0, 200), url: String(x.url || "").slice(0, 500) })) : [];
   const messages = [{ role: "system", content: AGENT3_SYSTEM }, ...convo.map(prepareToolMessage)];
   const added = [];
-  const keyOf = (c) => `${c.function.name}|${String(c.function.arguments).toLowerCase().replace(/\s+/g, " ")}`;
+  // The same lookup with its settings in another order is still the same lookup (H11, 2026-12-08: it looped this way).
+  const keyOf = (c) => {
+    let a;
+    try { a = JSON.parse(c.function.arguments || "{}"); } catch { a = null; }
+    const canon = a && typeof a === "object" && !Array.isArray(a)
+      ? JSON.stringify(Object.keys(a).sort().filter((k) => a[k] !== "" && a[k] !== null && a[k] !== undefined).map((k) => [k, a[k]]))
+      : String(c.function.arguments);
+    return `${c.function.name}|${canon.toLowerCase().replace(/\s+/g, " ")}`;
+  };
   const done = new Set(convo.filter((m) => m.role === "assistant" && m.tool_calls).flatMap((m) => m.tool_calls.map(keyOf)));
   const nudged = new Set();
   let repeats = 0;
   const push = (m) => { messages.push(m); added.push(m); };
   const nudge = (kind, text) => { nudged.add(kind); push({ role: "user", content: `(ScouterBot check: ${text})` }); };
 
-  for (let n = 0; n < MAX_CALLS; n++) {
+  for (let n = 0; n < MAX_CALLS + (nudged.has("finish") ? 1 : 0); n++) {
     const qStart = messages.reduce((at, m, i) => (m.role === "user" && !String(m.content).startsWith("(ScouterBot") ? i : at), 0);
     const q = messages.slice(qStart);
-    const final = n === MAX_CALLS - 1 || repeats >= 2;
+    const final = n >= MAX_CALLS - 1 || repeats >= 2;
     let out;
     try { out = await think(deps, messages, final); }
     catch (e) {
@@ -175,6 +193,10 @@ export async function handleAgent3(deps, b, ip) {
       return { status: 502, body: { error: { code: "upstream", message: "The AI model did not answer. Please try again." } } };
     }
     if (!out.calls.length) {
+      // A last answer that only says what it is about to do ("I'll check ...") answers nothing: ask once more for the answer.
+      if (final && !nudged.has("finish") && /^(I['’]ll|I will|Let me|First,? I|Now I)\b/i.test(out.text.trim()) && !/\[\[\s*result/i.test(out.text) && out.text.length < 400) {
+        nudge("finish", "no more lookups are possible. Answer the question now: place the result that answers it with [[result n]], or say plainly that you could not answer it and why."); continue;
+      }
       const spare = n < MAX_CALLS - 2;
       const tools = q.filter((m) => m.role === "tool");
       const results = new Set(tools.flatMap((m) => [...String(m.content).matchAll(/^RESULT (\d+):/gm)].map((x) => Number(x[1]))));
@@ -193,6 +215,11 @@ export async function handleAgent3(deps, b, ip) {
       }
       if (spare && /\bS\d{1,3}\b/.test(out.text) && results.size && !placed.length && !nudged.has("place")) {
         nudge("place", `show the leader the rows from the records with [[result n]] (available: ${[...results].join(", ")}); do not retype rows. Place a result only if its rows are the answer. If a result also holds rows that are not the answer (other statuses, Scouts you are not naming), call the tool again with settings that keep only the answer (status, scouts, exclude_current_rank, limit, ...) and place that new result.`); continue;
+      }
+      // A table the model typed itself, with Scout codes in it: the leader's tables come from the records only.
+      const typed = typedScoutRows(out.text);
+      if (spare && typed.length && results.size && !nudged.has("typed")) {
+        nudge("typed", `your reply has a table you typed yourself with Scout rows (${typed.slice(0, 3).map((r) => `"${r.slice(0, 60)}"`).join("; ")}). Tables of Scouts are drawn from the records: take your table out and place [[result n]] instead (available: ${[...results].join(", ")}). If no result holds exactly the answer, call the tool again with settings that keep only the answer.`); continue;
       }
       const missing = placed.filter((p) => !results.has(p));
       if (spare && missing.length && !nudged.has("missing")) { nudge("missing", `there is no result ${missing.join(", ")} for this question; use one of: ${[...results].join(", ") || "none (look it up first)"}.`); continue; }

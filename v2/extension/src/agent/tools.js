@@ -45,17 +45,32 @@ const notFound = (name, found) => ({ columns: [], rows: [], note: found.candidat
 function advancementStatus(lib, a) {
   const where = [], params = [];
   let title;
-  if (a.item) {
-    const f = findItem(lib, a.item, a.category);
-    if (!f.matches.length) return notFound(a.item, f);
-    where.push(`(i.category || '|' || i.item) IN (${placeholders(f.matches.length)})`); params.push(...f.matches.map(([c, i]) => `${c}|${i}`));
-    title = f.matches.map(([, i]) => i).join(', ');
+  const notes = [];
+  const wanted = a.item ? [a.item] : list(a.items);
+  if (wanted.length) {
+    const found = [];
+    for (const w of wanted) {
+      const f = findItem(lib, w, a.category);
+      if (!f.matches.length) return notFound(w, f);
+      found.push(...f.matches);
+    }
+    where.push(`(i.category || '|' || i.item) IN (${placeholders(found.length)})`); params.push(...found.map(([c, i]) => `${c}|${i}`));
+    title = found.map(([, i]) => i).join(', ');
   } else {
+    const all = /^(all|any|every|everything)$/i.test(String(a.category || '').trim());
     const cat = CATEGORY[String(a.category || '').toLowerCase()];
-    if (!cat) return { columns: [], rows: [], note: 'Give an item, or a category: merit badge, award or rank.' };
-    where.push('i.category = ?'); params.push(cat); title = String(a.category);
-    if (cat === 'merit_badge' && (a.eagle_required === true || a.eagle_required === 'true')) { where.push('i.eagle_required = 1'); title = 'Eagle-required merit badges'; }
-    if (cat !== 'merit_badge') where.push("i.program <> 'Cub Scouts'");
+    if (!cat && !all) return { columns: [], rows: [], note: 'Give an item, several items, or a category: merit badge, award, rank or all.' };
+    if (cat) { where.push('i.category = ?'); params.push(cat); }
+    title = all ? 'Every rank, merit badge and award' : String(a.category);
+    if (cat === 'merit_badge' && (a.eagle_required === true || a.eagle_required === 'true')) {
+      where.push('i.eagle_required = 1'); title = 'Eagle-required merit badges';
+      // Badges in the records that the official catalog does not list: whether they are Eagle-required is unknown, so say so.
+      const unknown = lib.select("SELECT DISTINCT item FROM item_progress WHERE category = 'merit_badge' AND eagle_required IS NULL ORDER BY item").rows.map((x) => x[0]);
+      if (unknown.length) notes.push(`Not in the current official merit badge list, so not counted as Eagle-required here (the leader decides whether they count): ${unknown.join(', ')}.`);
+    }
+    if (cat !== 'merit_badge') where.push("(i.category = 'merit_badge' OR i.program <> 'Cub Scouts')");
+    if (cat !== 'merit_badge' && cat !== 'award' && /approv|progress|not earned/i.test(String(a.status || '')))
+      notes.push('These are whole items. Single rank requirements done and awaiting approval, inside a rank not yet complete, are in requirement_status (category rank).');
   }
   const st = statusList(STATUS_FILTER, a.status);
   if (st === null) return { columns: [], rows: [], note: `Unknown status "${a.status}". Use one of: ${Object.keys(STATUS_FILTER).join(', ')}.` };
@@ -66,13 +81,17 @@ function advancementStatus(lib, a) {
   if (scouts.length) { where.push(`i.scout IN (${placeholders(scouts.length)})`); params.push(...scouts); }
   const base = `FROM item_progress i JOIN scouts s ON s.scout = i.scout WHERE ${where.join(' AND ')}`;
   const order = "CAST(SUBSTR(i.scout, 2) AS INT)";
-  const group = a.group_by || (a.item ? 'none' : 'scout');
+  const minItems = Number(a.min_items) > 0 ? Math.floor(Number(a.min_items)) : 0;
+  const group = minItems ? 'scout' : a.group_by || (a.item ? 'none' : 'scout');
   const words = (col) => `CASE ${col} ${Object.entries(STATUS_WORDS).map(([k, v]) => `WHEN '${k}' THEN '${v}'`).join(' ')} ELSE ${col} END`;
   let r;
   if (group === 'item') r = lib.select(`SELECT i.item, ${words('i.status')} AS status, COUNT(*) AS scouts, GROUP_CONCAT(i.scout, ', ') AS which ${base} GROUP BY i.item, i.status ORDER BY i.item`, params);
-  else if (group === 'scout' && !a.item) r = lib.select(`SELECT i.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank, COUNT(*) AS items, GROUP_CONCAT(i.item || ' (' || ${words('i.status')} || ')', '; ') AS which ${base} GROUP BY i.scout ORDER BY ${order}`, params);
-  else r = lib.select(`SELECT i.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank, i.item, ${words('i.status')} AS status, i.last_activity ${base} ORDER BY ${order}, i.item`, params);
-  return { ...r, title: `${title}${a.status ? ` (${a.status})` : ''}` };
+  else if (group === 'scout') r = lib.select(`SELECT i.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank, COUNT(*) AS items, GROUP_CONCAT(i.item || ' (' || ${words('i.status')} || ')', '; ') AS which ${base} GROUP BY i.scout${minItems ? ` HAVING COUNT(*) >= ${minItems}` : ''} ORDER BY ${minItems ? 'COUNT(*) DESC, ' : ''}${order}`, params);
+  else {
+    const mixed = wanted.length > 1 || /^(all|any|every|everything)$/i.test(String(a.category || '').trim());
+    r = lib.select(`SELECT i.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank, ${mixed ? "REPLACE(i.category, '_', ' ') AS category, " : ''}i.item, ${words('i.status')} AS status, i.last_activity ${base} ORDER BY ${order}, i.item`, params);
+  }
+  return { ...r, title: `${title}${a.status ? ` (${a.status})` : ''}${minItems ? `; Scouts with at least ${minItems} of them` : ''}`, ...(notes.length ? { note: notes.join(' ') } : {}) };
 }
 
 /** Official requirements of one item (or every rank above each Scout's current rank) with each Scout's status. */
@@ -159,9 +178,14 @@ function counts(lib, a) {
   return { ...r, title: `${cat.replace('_', ' ')}s earned per Scout` };
 }
 
-function roster(lib) {
+function roster(lib, a = {}) {
+  const where = [], params = [];
+  const only = ranksIn(a.current_rank);
+  if (only.length) { where.push(`s.current_rank IN (${placeholders(only.length)})`); params.push(...only); }
+  const ex = ranksIn(a.exclude_current_rank);
+  if (ex.length) { where.push(`(s.current_rank IS NULL OR s.current_rank NOT IN (${placeholders(ex.length)}))`); params.push(...ex); }
   const r = lib.select(`SELECT s.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank, COALESCE(r.rank, '-') AS working_on FROM scouts s
-    LEFT JOIN rank_readiness r ON r.scout = s.scout AND r.is_next_rank = 1 ORDER BY CAST(SUBSTR(s.scout, 2) AS INT)`);
+    LEFT JOIN rank_readiness r ON r.scout = s.scout AND r.is_next_rank = 1${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY CAST(SUBSTR(s.scout, 2) AS INT)`, params);
   return { ...r, title: 'Troop roster' };
 }
 
@@ -178,8 +202,8 @@ const SHOW_MODEL_ROWS = 60;
 const SHOW_MODEL_CHARS = 12000; // same cap as a raw query; the leader's table always has every row
 // Settings that narrow a result. When a result comes back empty, each is tried alone without it, so the model (and the
 // leader) can see which setting emptied it instead of reading "no rows" as "no Scouts".
-const NARROWING = ['exclude_current_rank', 'current_rank', 'scouts', 'status', 'next_step', 'requirement', 'min_percent', 'with_progress_only', 'eagle_required', 'scouts_exactly'];
-const RANK_SCOPED = new Set(['advancement_status', 'rank_progress']);
+const NARROWING = ['exclude_current_rank', 'current_rank', 'scouts', 'status', 'next_step', 'requirement', 'min_percent', 'with_progress_only', 'eagle_required', 'scouts_exactly', 'min_items'];
+const RANK_SCOPED = new Set(['advancement_status', 'rank_progress', 'troop_roster']);
 
 /** Which Scouts a result covers, said plainly in its title (so a reply cannot claim a filter that was not applied). */
 function scopeOf(name, a) {

@@ -20,6 +20,9 @@ export function unitTools3(lib) {
         const a = args || {};
         const sqlA = String(a.sql_a || a.sql || '');
         if (!a.sql_b) return `${lib.query(sqlA)}\n(Looked around only: nothing here can be placed for the leader. For a fact, call query_unit_data with sql_a and sql_b, two queries built different ways; the computer compares them.)`;
+        // The same query twice checks nothing (H11, 2026-12-08).
+        const same = (x) => String(x).toLowerCase().replace(/\s+/g, ' ').replace(/;\s*$/, '').trim();
+        if (same(sqlA) === same(a.sql_b)) return `${lib.query(sqlA)}\n(Looked around only: sql_b is the same query as sql_a, so nothing was checked and nothing can be placed. A check needs a second query built a different way, for example from another table or with NOT EXISTS instead of NOT IN.)`;
         const checked = checkedLookup(lib, { sql_a: sqlA, sql_b: a.sql_b });
         if (!/^CHECK: AGREE/.test(checked)) return `${checked}\n(No result to place: the two queries disagree. Read both, decide which reading of the question is right, and try again, or use a unit tool.)`;
         const lines = lib.query(sqlA, { maxRows: 100000, maxChars: 10_000_000 }).split('\n').filter((l) => !/^\(/.test(l));

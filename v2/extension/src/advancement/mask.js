@@ -15,8 +15,17 @@ scoutmasters scoutmasters' cubmaster cubmasters advisor advisors skipper assista
 committee chair chairs chairman chairperson member members counselor counselors coordinator coordinators chaplain
 quartermaster scribe historian librarian bugler instructor instructors guide guides aide aides denner chief
 conference conferences council councils district districts roundtable commissioner commissioners chartered organization
-campout campouts camporee jamboree summer camp`.split(/\s+/));
+campout campouts camporee jamboree summer camp
+plus cyber chip internet online safety personal awareness protection youth adult adults parent parents guardian guardians
+service hours hour nights night camping hiking attendance dues position positions responsibility requirement requirements
+order arrow ordeal brotherhood vigil lodge chapter unit units roster export report reports advancement advancements
+religious emblem emblems eagle palm bronze gold silver nova supernova outdoor ethics leave trace`.split(/\s+/));
 // (2026-12-07: "Scoutmasters Conference" and "Senior Patrol Leader" were masked as "Person 1" before the AI saw them.)
+// (2026-12-08 held-out run: "Cyber Chip", "Scoutbook Plus" and a patrol name were masked the same way.)
+
+// A name right before one of these words names a group or an item, not a person: "Flaming Arrows patrol",
+// "American Heritage merit badge", "Totin' Chip award".
+const GROUP_OR_ITEM_AFTER = String.raw`(?:merit\s+badges?|mbs?\b|awards?\b|patrols?\b|dens?\b|troops?\b|packs?\b|crews?\b|ships?\b|lodges?\b|chapters?\b|districts?\b|councils?\b|camps?\b|requirements?\b|rank\b)`;
 
 const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -43,7 +52,7 @@ export function maskForInterpret(text, { scouts = [], badgeNames = [] } = {}) {
   for (const s of scouts) { if (s.name) roster.push(s.name); if (s.first && s.first.length >= 3) roster.push(s.first); if (s.last && s.last.length >= 3) roster.push(s.last); }
   for (const n of [...new Set(roster)].sort((a, b) => b.length - a.length)) replaceWord(n);
   // 2) anything else that looks like a name
-  const badgeWords = new Set(badgeNames.flatMap((b) => String(b).toLowerCase().split(/\s+/)));
+  const badgeWords = new Set(badgeNames.flatMap((b) => String(b).toLowerCase().replace(/[’']/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean)));
   // Capitalised name-like words only: lowercase names are caught by the roster step above (the lowercase detector also
   // flags ordinary words like "partway", which the interpreter needs).
   for (const cand of findCandidates(masked, { lowercase: false })) {
@@ -51,12 +60,13 @@ export function maskForInterpret(text, { scouts = [], badgeNames = [] } = {}) {
     if (/^I(?:['’](?:m|ll|d|ve))?$/i.test(cand)) continue; // "I'm", "I'll", "I'd", "I've" are the leader, not a name
     const words = cand.toLowerCase().replace(/[’']/g, '').split(/\s+/);
     if (words.every((w) => KEEP.has(w) || badgeWords.has(w) || ITEM_WORDS.has(w) || w === 'person' || /^\d+$/.test(w))) continue;
-    // "American Heritage merit badge", "Totin' Chip award": a word right before merit badge / MB / award is a badge name.
-    if (new RegExp(`${reEscape(cand)}\\s+(?:merit\\s+badge|mb\\b|award)`, 'i').test(masked)) continue;
+    // "American Heritage merit badge", "Flaming Arrows patrol": words right before these name an item or a group.
+    if (new RegExp(`${reEscape(cand)}\\s+${GROUP_OR_ITEM_AFTER}`, 'i').test(masked)) continue;
     replaceWord(cand);
   }
   const restore = (s) => String(s).replace(/\bPerson (\d{1,2})\b/g, (m, n) => originals[Number(n) - 1] ?? m);
-  return { masked, restore, count: originals.length };
+  // hidden: what was replaced, so the leader can see it (it stays on screen; it is never sent).
+  return { masked, restore, count: originals.length, hidden: originals.map((o, i) => ({ placeholder: `Person ${i + 1}`, original: o })) };
 }
 
 /** Swap placeholders back in every string of a plan. */
