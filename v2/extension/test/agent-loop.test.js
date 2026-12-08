@@ -96,7 +96,7 @@ test('v3 tools: the roster narrows by rank; advancement_status takes several ite
   assert.doesNotMatch(seen.at(-1)[0], /i\.category = \?/);
   assert.match(seen.at(-1)[0], /AS category/);
   assert.match(all, /requirement_status \(category rank\)/, 'rank requirements awaiting approval are pointed to');
-  assert.match(t.run('advancement_status', { category: 'merit badge', eagle_required: true }), /not counted as Eagle-required here \(the leader decides whether they count\): Citizenship in Society/);
+  assert.match(t.run('advancement_status', { category: 'merit badge', eagle_required: true }), /\(discontinued\), so not Eagle-required; a Scout who already earned one keeps it as an elective toward the 21: Citizenship in Society/);
 });
 
 test('network errors are thrown to the caller, not turned into answers', async () => {

@@ -64,9 +64,10 @@ function advancementStatus(lib, a) {
     title = all ? 'Every rank, merit badge and award' : String(a.category);
     if (cat === 'merit_badge' && (a.eagle_required === true || a.eagle_required === 'true')) {
       where.push('i.eagle_required = 1'); title = 'Eagle-required merit badges';
-      // Badges in the records that the official catalog does not list: whether they are Eagle-required is unknown, so say so.
-      const unknown = lib.select("SELECT DISTINCT item FROM item_progress WHERE category = 'merit_badge' AND eagle_required IS NULL ORDER BY item").rows.map((x) => x[0]);
-      if (unknown.length) notes.push(`Not in the current official merit badge list, so not counted as Eagle-required here (the leader decides whether they count): ${unknown.join(', ')}.`);
+      // Badges in the records that the current official list does not have were discontinued (leader, 2026-12-08:
+      // Citizenship in Society was removed as Eagle-required, then discontinued). Say so; never drop them silently.
+      const gone = lib.select("SELECT DISTINCT item FROM item_progress WHERE category = 'merit_badge' AND eagle_required IS NULL ORDER BY item").rows.map((x) => x[0]);
+      if (gone.length) notes.push(`Not in the current official merit badge list (discontinued), so not Eagle-required; a Scout who already earned one keeps it as an elective toward the 21: ${gone.join(', ')}.`);
     }
     if (cat !== 'merit_badge') where.push("(i.category = 'merit_badge' OR i.program <> 'Cub Scouts')");
     if (cat !== 'merit_badge' && cat !== 'award' && /approv|progress|not earned/i.test(String(a.status || '')))
