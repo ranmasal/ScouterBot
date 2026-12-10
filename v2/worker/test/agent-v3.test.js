@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows } from "../src/agent-v3.js";
+import { handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows, NARROWABLE3 } from "../src/agent-v3.js";
 
 const memStore = () => { const m = new Map(); return {
   getUsage: async (day, keys) => Object.fromEntries(keys.map((k) => [k, m.get(k) || 0])),
@@ -102,6 +102,37 @@ test("v3: a repeat with its settings reordered is still a repeat; a last answer 
   assert.equal(d.seen[2].tools, undefined, "two repeats end the lookups");
   assert.ok(last.some((m) => /no more lookups are possible\. Answer the question now/.test(m.content)));
   assert.equal(r.body.reply, "[[result 1]]");
+});
+
+test("v3: a tool that cannot be narrowed is never re-run to narrow it; a repeat is told which result it already has (core re-run, 2026-12-10)", async () => {
+  const coh = { role: "user", content: "What do we need to buy for the next Court of Honor?" };
+  const cohCall = { role: "assistant", content: "", tool_calls: [{ id: "k1", type: "function", function: { name: "court_of_honor", arguments: JSON.stringify({ kind: "regular" }) } }] };
+  const cohResult = { role: "tool", tool_call_id: "k1", name: "court_of_honor", content: "RESULT 1: To buy for the next regular Court of Honor (2 row(s))\ncategory\titem\thow_many\tfor_scouts\nmerit_badge\tChess\t2\tS2, S6\naward\tScuba Award\t1\tS6\nTo show the leader this table, put [[result 1]] in your reply." };
+  assert.ok(!NARROWABLE3.has("court_of_honor"));
+  for (const n of ["advancement_status", "requirement_status", "rank_progress", "counts", "troop_roster", "query_unit_data"]) assert.ok(NARROWABLE3.has(n), n);
+  const d = deps([say("Buy Chess for S2 and S6."), call("court_of_honor", { kind: "regular" }, "k2"), say("[[result 1]]")]);
+  const r = await handleAgent3(d, body([coh, cohCall, cohResult]), "ip");
+  const place = d.seen.at(-1).messages.find((m) => m.role === "user" && /ScouterBot check: show the leader the rows/.test(m.content)).content;
+  assert.match(place, /with \[\[result n\]\]/);
+  assert.ok(!/call the tool again/.test(place), "court_of_honor has no settings to narrow it");
+  assert.match(place, /cannot be narrowed/);
+  const repeat = d.seen.at(-1).messages.find((m) => m.role === "tool" && m.tool_call_id === "k2").content;
+  assert.match(repeat, /it is RESULT 1 above/);
+  assert.match(repeat, /\[\[result 1\]\]/);
+  assert.equal(r.body.reply, "[[result 1]]");
+  // A narrowable tool still gets the advice to re-run narrower (the Totin' Chip case above).
+  const d2 = deps([say("S2 and S6 have not earned it."), say("[[result 1]]")]);
+  await handleAgent3(d2, body([Q, asked, result]), "ip");
+  assert.match(d2.seen[1].messages.at(-1).content, /call the tool again/);
+});
+
+test("v3: the last-chance check names the results that can be placed", async () => {
+  const args = { status: "not earned", item: "Totin' Chip" };
+  const d = deps([call("advancement_status", args, "c2"), call("advancement_status", args, "c3"), say("I'll check which Scouts have not earned it."), say("[[result 1]]")]);
+  await handleAgent3(d, body([Q, asked, result]), "ip");
+  const last = d.seen.at(-1).messages;
+  assert.ok(last.some((m) => /\[\[result n\]\] \(available: 1\)/.test(m.content)));
+  assert.ok(last.some((m) => m.role === "tool" && /it is RESULT 1 above/.test(m.content)));
 });
 
 test("v3: a lookup repeated word for word twice ends the loop with a final, tool-free call", async () => {

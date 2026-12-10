@@ -90,6 +90,21 @@ export const TOOLS3 = [
 export const BROWSER_TOOLS3 = new Set(["troop_roster", "advancement_status", "requirement_status", "rank_progress", "court_of_honor", "counts", "query_unit_data", "read_current_page"]);
 const TOOL_NAMES3 = new Set(TOOLS3.map((t) => t.function.name));
 const MAX_CALLS = 8;
+// Settings that narrow a unit result to fewer rows. A tool with none of them (court_of_honor) cannot be re-run narrower,
+// so the checks never tell the model to try (core re-run 2026-12-10: told to, it repeated the same call until stopped).
+const NARROWING = ["status", "scouts", "exclude_current_rank", "current_rank", "limit", "min_percent", "with_progress_only", "next_step", "requirement", "scouts_exactly", "min_items", "next_rank_only", "eagle_required", "sql_a"];
+export const NARROWABLE3 = new Set(TOOLS3.filter((t) => NARROWING.some((k) => k in t.function.parameters.properties)).map((t) => t.function.name));
+/** Result numbers in this question's tool messages, and whether any came from a tool that can be re-run narrower. */
+function resultsIn(questionMessages) {
+  const ids = [];
+  let narrowable = false;
+  for (const m of questionMessages.filter((x) => x.role === "tool")) {
+    const found = [...String(m.content).matchAll(/^RESULT (\d+):/gm)].map((x) => Number(x[1]));
+    if (found.length && NARROWABLE3.has(m.name)) narrowable = true;
+    ids.push(...found);
+  }
+  return { ids: [...new Set(ids)], narrowable };
+}
 
 const bad = (m) => ({ status: 400, body: { error: { code: "bad_request", message: m } } });
 const withTimeout = (p, ms) => new Promise((resolve, reject) => {
@@ -176,7 +191,13 @@ export async function handleAgent3(deps, b, ip) {
       : String(c.function.arguments);
     return `${c.function.name}|${canon.toLowerCase().replace(/\s+/g, " ")}`;
   };
-  const done = new Set(convo.filter((m) => m.role === "assistant" && m.tool_calls).flatMap((m) => m.tool_calls.map(keyOf)));
+  // Each lookup already run, with the id of its call, so a repeat can be told which result it already has.
+  const done = new Map(convo.filter((m) => m.role === "assistant" && m.tool_calls).flatMap((m) => m.tool_calls.map((c) => [keyOf(c), c.id])));
+  const resultOfCall = (id) => {
+    const t = messages.find((m) => m.role === "tool" && m.tool_call_id === id);
+    const r = t && String(t.content).match(/^RESULT (\d+):/m);
+    return r ? Number(r[1]) : null;
+  };
   const nudged = new Set();
   let repeats = 0;
   const push = (m) => { messages.push(m); added.push(m); };
@@ -193,13 +214,19 @@ export async function handleAgent3(deps, b, ip) {
       return { status: 502, body: { error: { code: "upstream", message: "The AI model did not answer. Please try again." } } };
     }
     if (!out.calls.length) {
+      const { ids, narrowable } = resultsIn(q);
+      const results = new Set(ids);
+      const available = ids.length ? ` (available: ${ids.join(", ")})` : "";
+      // Re-running narrower is only advice when a result came from a tool that can be narrowed.
+      const narrower = narrowable
+        ? "If a result also holds rows that are not the answer (other statuses, Scouts you are not naming), call the tool again with settings that keep only the answer (status, scouts, exclude_current_rank, limit, ...) and place that new result."
+        : "These results cannot be narrowed by running the tool again, so place the one that answers the question as it is.";
       // A last answer that only says what it is about to do ("I'll check ...") answers nothing: ask once more for the answer.
       if (final && !nudged.has("finish") && /^(I['’]ll|I will|Let me|First,? I|Now I)\b/i.test(out.text.trim()) && !/\[\[\s*result/i.test(out.text) && out.text.length < 400) {
-        nudge("finish", "no more lookups are possible. Answer the question now: place the result that answers it with [[result n]], or say plainly that you could not answer it and why."); continue;
+        nudge("finish", `no more lookups are possible. Answer the question now: place the result that answers it with [[result n]]${available}, or say plainly that you could not answer it and why.`); continue;
       }
       const spare = n < MAX_CALLS - 2;
       const tools = q.filter((m) => m.role === "tool");
-      const results = new Set(tools.flatMap((m) => [...String(m.content).matchAll(/^RESULT (\d+):/gm)].map((x) => Number(x[1]))));
       const placed = [...out.text.matchAll(/\[\[\s*result\s+(\d+)\s*\]\]/gi)].map((x) => Number(x[1]));
       // Asking the leader before looking: the records hold the unit's data, the guides hold policy.
       if (spare && !tools.length && !nudged.has("ask") && /\?\s*$/.test(out.text.trim()) && out.text.length < 900) {
@@ -214,12 +241,12 @@ export async function handleAgent3(deps, b, ip) {
         nudge("scouts", `these Scout codes are not in any result for this question: ${stray.slice(0, 8).join(", ")}. Every fact about a Scout must come from a tool result; look it up or leave it out.`); continue;
       }
       if (spare && /\bS\d{1,3}\b/.test(out.text) && results.size && !placed.length && !nudged.has("place")) {
-        nudge("place", `show the leader the rows from the records with [[result n]] (available: ${[...results].join(", ")}); do not retype rows. Place a result only if its rows are the answer. If a result also holds rows that are not the answer (other statuses, Scouts you are not naming), call the tool again with settings that keep only the answer (status, scouts, exclude_current_rank, limit, ...) and place that new result.`); continue;
+        nudge("place", `show the leader the rows from the records with [[result n]] (available: ${[...results].join(", ")}); do not retype rows. Place a result only if its rows are the answer. ${narrower}`); continue;
       }
       // A table the model typed itself, with Scout codes in it: the leader's tables come from the records only.
       const typed = typedScoutRows(out.text);
       if (spare && typed.length && results.size && !nudged.has("typed")) {
-        nudge("typed", `your reply has a table you typed yourself with Scout rows (${typed.slice(0, 3).map((r) => `"${r.slice(0, 60)}"`).join("; ")}). Tables of Scouts are drawn from the records: take your table out and place [[result n]] instead (available: ${[...results].join(", ")}). If no result holds exactly the answer, call the tool again with settings that keep only the answer.`); continue;
+        nudge("typed", `your reply has a table you typed yourself with Scout rows (${typed.slice(0, 3).map((r) => `"${r.slice(0, 60)}"`).join("; ")}). Tables of Scouts are drawn from the records: take your table out and place [[result n]] instead (available: ${[...results].join(", ")}).${narrowable ? " If no result holds exactly the answer, call the tool again with settings that keep only the answer." : ""}`); continue;
       }
       const missing = placed.filter((p) => !results.has(p));
       if (spare && missing.length && !nudged.has("missing")) { nudge("missing", `there is no result ${missing.join(", ")} for this question; use one of: ${[...results].join(", ") || "none (look it up first)"}.`); continue; }
@@ -234,8 +261,16 @@ export async function handleAgent3(deps, b, ip) {
     push({ role: "assistant", content: out.text, tool_calls: out.calls });
     const browser = [];
     for (const c of out.calls) {
-      if (done.has(keyOf(c))) { repeats++; push({ role: "tool", tool_call_id: c.id, name: c.function.name, content: "You already ran exactly this; its result is above. Use it, change the parameters, or answer." }); continue; }
-      done.add(keyOf(c));
+      if (done.has(keyOf(c))) {
+        repeats++;
+        const r = resultOfCall(done.get(keyOf(c)));
+        const content = r
+          ? `You already ran exactly this: it is RESULT ${r} above. If its rows answer the question, show them with [[result ${r}]]; otherwise change the parameters, or answer.`
+          : "You already ran exactly this; its result is above. Use it, change the parameters, or answer.";
+        push({ role: "tool", tool_call_id: c.id, name: c.function.name, content });
+        continue;
+      }
+      done.set(keyOf(c), c.id);
       if (BROWSER_TOOLS3.has(c.function.name)) { browser.push(c); continue; }
       let content = "Unknown tool.";
       let args = {};
