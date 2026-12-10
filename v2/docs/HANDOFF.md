@@ -1,6 +1,26 @@
-# ScouterBot v2: session handoff (updated 2026-12-07, night)
+# ScouterBot v2: session handoff (updated 2026-12-10)
 
-**Start here (2026-12-08):** agent v3 is BUILT (commit 6a63147, D44, `docs/AGENT-V3-DESIGN.md`) with no AI used, and
+**Start here (2026-12-11):** v3 is deployed (Worker 4eeaed8b) with the repeat-call fix (7f8c7c6). The leader said yes
+on 2026-12-10 to measuring it on 2026-12-11, in this order (check the allowance first; state the cost again before starting):
+1. **Fresh v3 core run**, 15 x 3, `--agent v3 --reps 3`, about 5,000 neurons (`AI_BUDGET_OK=5500`). Do not resume
+   `20261210-191720`: its answers came from the code before the fix.
+2. **v3 held-out run** x 1, `--agent v3 --holdout <file>`, about 2,200 neurons. Ask the leader for the file's path;
+   never open it.
+3. Compare right-every-time with v2 (4/15, run `20261207-175342`) and v3 on 12-08 (8/15, run `20261208-150851`);
+   the leader decides whether v3 becomes the default.
+
+Runs on 2026-12-10 (export `Troop2020B_Advancement_20261207.csv`): v3 core re-run after the 12-08 fixes,
+`20261210-191720`: 25/36 graded (69%), right every time 6/15, 5,118 neurons, stopped at the budget with 9 skipped
+(about 142 neurons per answer vs 77 on 12-08). Wrong answers by cause, from the trajectories: (a) 4 were a dead end
+made by the loop's own checks (Court of Honor x2, one-Scout badges, all-approved conference): told to "call the tool
+again" narrower, the model repeated the identical call, was blocked twice and ended with "I'll check ...". Fixed in
+7f8c7c6: a repeat is told which RESULT it already has; "call again" only when the tool can be narrowed; the last check
+lists the results. Court of Honor then passed once (`20261210-194138`, 93 neurons). (b) 6 were wrong readings or
+narrowing (S8 awaiting approval counted as not done; raw SQL instead of requirement_status; every Scout placed for
+"closest"; 0 Scouts for the conference; the Eagle Scout S12 not excluded). (c) 1 policy (texting: searched, then said
+it could not answer). (b) and (c) are not addressed yet.
+
+**Earlier start-here (2026-12-08, steps 1-7 done since):** agent v3 is BUILT (commit 6a63147, D44, `docs/AGENT-V3-DESIGN.md`) with no AI used, and
 NOT yet measured or deployed. The leader is writing 10-15 held-out questions in a plain text file outside the project
 (format in `eval/README.md`; never open it, use `--holdout <file> --check`). Tomorrow, in order:
 1. **Deploy the Worker** (leader's approval: auto mode blocks `npx wrangler deploy`). Adds `/api/agent3`; v2 unchanged.
