@@ -1,6 +1,15 @@
 # ScouterBot v2: session handoff (updated 2026-12-10)
 
-**Start here (2026-12-11):** v3 is deployed (Worker 4eeaed8b) with the repeat-call fix (7f8c7c6). The leader said yes
+**Start here (2026-12-12):** the held-out tool fixes (c82e504: long rows cut short instead of hiding all; "approved"
+and "completed" accepted; versions of one item used together) are deployed (Worker b899d502) and passed the free
+checks, NOT yet measured live. Proposed next (state the cost and get the leader's yes first): one fresh held-out run of
+the three wrong ones plus the five never run, `--agent v3 --holdout C:\Users\ranma\Downloads\ScouterBot-holdout.txt
+--only H4,H5,H8,H11,H12,H13,H14,H15`, about 1,500-2,000 neurons; then `node eval/review-holdout.mjs <export> <run id>`
+for the leader to judge (open the page for the leader; never read questions or replies). Do not `--resume` run
+`20261211-193515`: its answers came from the tools before the fix. H4/H5/H8 lookups were read with the leader's yes,
+so those three are no longer fully unseen; the other twelve are.
+
+**Start here (2026-12-11, done):** v3 is deployed (Worker 4eeaed8b) with the repeat-call fix (7f8c7c6). The leader said yes
 on 2026-12-10 to measuring it on 2026-12-11, in this order (check the allowance first; state the cost again before starting):
 1. **Fresh v3 core run**, 15 x 3, `--agent v3 --reps 3`, about 5,000 neurons (`AI_BUDGET_OK=5500`). Do not resume
    `20261210-191720`: its answers came from the code before the fix.
