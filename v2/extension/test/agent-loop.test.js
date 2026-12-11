@@ -99,6 +99,40 @@ test('v3 tools: the roster narrows by rank; advancement_status takes several ite
   assert.match(t.run('advancement_status', { category: 'merit badge', eagle_required: true }), /\(discontinued\), so not Eagle-required; a Scout who already earned one keeps it as an elective toward the 21: Citizenship in Society/);
 });
 
+test('v3 tools: rows too long are cut short, never all hidden; Scoutbook\'s own status words work; versions of one item are used together (held-out H4, H5, 2026-12-11)', () => {
+  // H4: every Scout's row of every award ran ~15,000 characters, so the model was shown none of the 26 rows.
+  const wide = Array.from({ length: 26 }, (_, i) => [`S${i + 1}`, 'Scout', 180, 'Award (not started); '.repeat(700)]);
+  const big = unitTools3({ select: () => ({ columns: ['scout', 'current_rank', 'items', 'which'], rows: wide }) });
+  const out = big.run('advancement_status', { category: 'award' });
+  for (let i = 1; i <= 26; i++) assert.match(out, new RegExp(`^S${i}\\tScout\\t180\\t`, 'm'), `S${i} is shown`);
+  assert.match(out, /26 row\(s\) cut short here/);
+  assert.doesNotMatch(out, /more row\(s\) are in the leader's table/);
+  assert.ok(out.length < 14000, `model text capped (${out.length} chars)`);
+  assert.equal(big.results.get(1).rows[0][3].length, 'Award (not started); '.length * 700, 'the leader\'s table keeps whole rows');
+
+  // H5: "approved" (Scoutbook's word) was refused as an unknown status; "completed" means waiting for approval.
+  const seen = [];
+  const versions = [['award', 'Cyber Chip Award (Grades 1-3) Retired(12/31/2023)'], ['award', 'Cyber Chip Award (Grades 4-5) Retired(12/31/2023)'], ['award', 'Cyber Chip Award (Grades 6-8) Retired(12/31/2023)'], ['merit_badge', 'Cybersecurity'], ['merit_badge', 'Swimming']];
+  const lib = { select: (sql, params) => { seen.push([sql, params]); return /DISTINCT category, item/.test(sql) ? { columns: ['category', 'item'], rows: versions.filter(([c]) => !params || !params.length || c === params[0]) } : /eagle_required IS NULL/.test(sql) ? { columns: ['item'], rows: [] } : /COUNT\(\*\) FROM item_progress/.test(sql) ? { columns: ['n'], rows: [[0]] } : { columns: ['scout', 'item', 'status'], rows: [['S1', 'x', 'y']] }; } };
+  const t = unitTools3(lib);
+  assert.doesNotMatch(t.run('advancement_status', { category: 'merit badge', status: 'approved' }), /Unknown status/);
+  assert.deepEqual(seen.at(-1)[1].slice(-1), ['approved'], 'approved = earned');
+  t.run('advancement_status', { category: 'all', status: 'completed' });
+  assert.deepEqual(seen.at(-1)[1].slice(-1), ['completed'], 'completed = done by the Scout, waiting for approval');
+  t.run('requirement_status', { item: 'Swimming', status: 'completed' });
+  assert.ok(seen.some(([sql, p]) => /p\.status IN \(\?\)/.test(sql) && p[0] === 'completed'));
+  assert.match(t.run('advancement_status', { item: 'Swimming', status: 'done-ish' }), /Unknown status "done-ish"/);
+
+  // H4: "Cyber Chip" matched three retired versions and was refused; they are one item to the leader.
+  const cyber = t.run('advancement_status', { item: 'Cyber Chip', category: 'award' });
+  assert.doesNotMatch(cyber, /matches more than one item/);
+  assert.match(cyber, /"Cyber Chip" has 3 versions in the records, all included/);
+  assert.deepEqual(seen.at(-1)[1].slice(0, 3), versions.slice(0, 3).map(([c, i]) => `${c}|${i}`));
+  assert.match(t.run('requirement_status', { item: 'Cyber Chip' }), /has 3 versions/);
+  // Different items that share a word are still asked about, not merged.
+  assert.match(t.run('advancement_status', { item: 'Cyber' }), /matches more than one item/);
+});
+
 test('network errors are thrown to the caller, not turned into answers', async () => {
   await assert.rejects(runAgentLoop({ post: async () => { throw new Error('boom'); }, messages: [], runTool: async () => '' }), /boom/);
 });

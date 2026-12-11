@@ -16,9 +16,13 @@ const STATUS_FILTER = {
   'in progress': ['started', 'completed', 'counselor approved'],
   started: ['started'],
   'not started': ['not started'],
+  // Scoutbook's own words (held-out H5, 2026-12-11: "approved" was refused): approved = earned; completed = done by the
+  // Scout, waiting for approval.
+  approved: ['approved'],
+  completed: ['completed'],
 };
 const REQ_WORDS = { approved: 'approved', completed: 'completed, awaiting approval', 'not recorded': 'not done' };
-const REQ_FILTER = { approved: ['approved'], 'awaiting approval': ['completed'], 'not done': ['not recorded'], 'not approved': ['completed', 'not recorded'] };
+const REQ_FILTER = { approved: ['approved'], 'awaiting approval': ['completed'], 'not done': ['not recorded'], 'not approved': ['completed', 'not recorded'], completed: ['completed'], earned: ['approved'] };
 const CATEGORY = { rank: 'rank', ranks: 'rank', 'merit badge': 'merit_badge', merit_badge: 'merit_badge', 'merit badges': 'merit_badge', award: 'award', awards: 'award' };
 
 const placeholders = (n) => Array(n).fill('?').join(',');
@@ -34,6 +38,11 @@ export function findItem(lib, name, category) {
   const exact = all.filter(([, i]) => itemKey(i) === want);
   if (exact.length) return { matches: exact };
   const near = all.filter(([, i]) => { const k = itemKey(i); return want && (k.startsWith(want + ' ') || want.startsWith(k + ' ') || k.includes(want)); });
+  // Versions of one item (grades, "Retired(...)") are the same item to the leader: use them all and say so, rather
+  // than refusing (held-out H4, 2026-12-11: "Cyber Chip" matched three retired versions and the lookup was refused).
+  const base = (i) => itemKey(String(i).replace(/\([^)]*\)/g, ' ').replace(/\bretired\b.*$/i, ' '));
+  if (near.length > 1 && new Set(near.map(([c, i]) => `${c}|${base(i)}`)).size === 1)
+    return { matches: near, versions: `"${name}" has ${near.length} versions in the records, all included (each row names its version): ${near.map(([, i]) => i).join('; ')}.` };
   return { matches: near.length === 1 ? near : [], candidates: near.slice(0, 8).map(([c, i]) => `${i} (${c.replace('_', ' ')})`) };
 }
 
@@ -52,6 +61,7 @@ function advancementStatus(lib, a) {
     for (const w of wanted) {
       const f = findItem(lib, w, a.category);
       if (!f.matches.length) return notFound(w, f);
+      if (f.versions) notes.push(f.versions);
       found.push(...f.matches);
     }
     where.push(`(i.category || '|' || i.item) IN (${placeholders(found.length)})`); params.push(...found.map(([c, i]) => `${c}|${i}`));
@@ -120,8 +130,9 @@ function requirementStatus(lib, a) {
   where.push(`(p.category || '|' || p.item) IN (${placeholders(f.matches.length)})`); params.push(...f.matches.map(([c, i]) => `${c}|${i}`));
   const r = lib.select(`SELECT p.scout, p.item, p.requirement, p.description, ${words('p.status')} AS status FROM requirement_progress p WHERE ${where.join(' AND ')} ORDER BY ${order}, p.rowid`, params);
   const notStarted = lib.select(`SELECT COUNT(*) FROM item_progress WHERE (category || '|' || item) IN (${placeholders(f.matches.length)}) AND status = 'not started'`, f.matches.map(([c, i]) => `${c}|${i}`)).rows[0][0];
-  return { ...r, title: `${f.matches[0][1]} requirements${a.requirement ? ` ${a.requirement}` : ''}${a.status ? ` (${a.status})` : ''}`,
-    note: `Only Scouts who have started ${f.matches[0][1]} are listed${notStarted ? `; ${notStarted} Scout(s) have not started it at all` : ''}.` };
+  const named = f.matches.map(([, i]) => i).join(', ');
+  return { ...r, title: `${named} requirements${a.requirement ? ` ${a.requirement}` : ''}${a.status ? ` (${a.status})` : ''}`,
+    note: `${f.versions ? `${f.versions} ` : ''}Only Scouts who have started ${named} are listed${notStarted ? `; ${notStarted} Scout(s) have not started it at all` : ''}.` };
 }
 
 /** Each Scout's next rank: what is approved, awaiting approval and left, steps left, percent, next step. */
@@ -235,13 +246,19 @@ export function runUnitTool(lib, name, args, n) {
   const head = `RESULT ${n}: ${result.title || name} (${result.rows.length} row(s))`;
   let shown = 0, chars = 0;
   const lines = [];
+  // A row longer than its share of the cap is cut short rather than hiding every row (held-out H4, 2026-12-11: each
+  // Scout's row of every award ran ~15,000 characters, so the model was shown none of the 26 Scouts).
+  const perRow = Math.max(300, Math.floor(SHOW_MODEL_CHARS / Math.max(1, Math.min(result.rows.length, SHOW_MODEL_ROWS))) - 2);
+  let cut = 0;
   for (const r of result.rows.slice(0, SHOW_MODEL_ROWS)) {
-    const line = r.map((v) => (v === null ? '' : String(v))).join('\t');
+    let line = r.map((v) => (v === null ? '' : String(v))).join('\t');
+    if (line.length > perRow) { line = `${line.slice(0, perRow - 1)}…`; cut++; }
     if (chars + line.length > SHOW_MODEL_CHARS) break;
     lines.push(line); chars += line.length + 1; shown++;
   }
   const body = result.columns.length ? [result.columns.join('\t'), ...lines].join('\n') : '';
-  const more = result.rows.length > shown ? `\n(${result.rows.length - shown} more row(s) are in the leader's table; they are not shown to you. Narrow the settings to see them.)` : '';
+  const more = (cut ? `\n(${cut} row(s) cut short here (…) to fit; the leader's table has them whole. Narrow the settings (a status, an item) to see them in full.)` : '')
+    + (result.rows.length > shown ? `\n(${result.rows.length - shown} more row(s) are in the leader's table; they are not shown to you. Narrow the settings to see them.)` : '');
   const how = result.rows.length ? `\nTo show the leader this table, put [[result ${n}]] in your reply. Place it only if its rows are the answer; if it also holds rows that are not (other statuses, Scouts you are not naming), call the tool again with settings that keep only the answer, and place that result.` : '';
   return { n, result, text: `${head}${result.note ? `\n${result.note}` : ''}${body ? `\n${body}` : ''}${more}${how}` };
 }
