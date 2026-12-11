@@ -20,6 +20,13 @@ narrowing (S8 awaiting approval counted as not done; raw SQL instead of requirem
 "closest"; 0 Scouts for the conference; the Eagle Scout S12 not excluded). (c) 1 policy (texting: searched, then said
 it could not answer). (b) and (c) are not addressed yet.
 
+**2026-12-11 results:** fresh v3 core run `20261211-192132`: 28/38 graded (74%), right every time 8/15, 5,120
+neurons, 7 skipped at the cap; no "I'll check ..." dead ends (4 the day before). Held-out run `20261211-193515`
+(v3, 10 of 15 answered before the 2,500 cap, 2,336 neurons; H11-H15 not run, `--resume`): judged by the leader on the
+review page (`eval/review-holdout.mjs`): **Right 6, Partly 1, Wrong 3 (H4, H5, H8)**. Without reading questions or
+replies: every wrong answer ended in free-form SQL with no placed table (H8 used only SQL; H4 and H5 got empty
+results from the unit tools first); every answer judged right placed a table from a unit tool.
+
 **Earlier start-here (2026-12-08, steps 1-7 done since):** agent v3 is BUILT (commit 6a63147, D44, `docs/AGENT-V3-DESIGN.md`) with no AI used, and
 NOT yet measured or deployed. The leader is writing 10-15 held-out questions in a plain text file outside the project
 (format in `eval/README.md`; never open it, use `--holdout <file> --check`). Tomorrow, in order:
