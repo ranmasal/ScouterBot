@@ -50,6 +50,20 @@ test("v3: a long answer written without any lookup is sent back once to look fir
   assert.equal(short.seen.length, 1);
 });
 
+test("v3: a policy answer that ignores the look-first check gets a search run by the Worker with the leader's question (core run 2026-12-11)", async () => {
+  const general = "I can't look up policy on this; from general knowledge you should follow Youth Protection rules. ".repeat(4);
+  const d = deps([say(general), say(general), say("Private one-on-one texting is not allowed [1].")]);
+  const r = await handleAgent3(d, body([{ role: "user", content: "Can I text a Scout privately?" }]), "ip");
+  const msgs = d.seen.at(-1).messages;
+  const auto = msgs.find((m) => m.role === "assistant" && m.tool_calls && m.tool_calls[0].function.name === "search_official_guides");
+  assert.ok(auto, "the Worker ran the search itself");
+  assert.equal(JSON.parse(auto.tool_calls[0].function.arguments).query, "Can I text a Scout privately?");
+  assert.ok(msgs.some((m) => m.role === "tool" && m.tool_call_id === auto.tool_calls[0].id));
+  assert.ok(msgs.some((m) => /searched the official guides with the leader's question/.test(m.content)));
+  assert.equal(d.seen.length, 3);
+  assert.equal(r.status, 200);
+});
+
 test("v3: asking the leader before looking anything up is sent back (the live failure of 2026-12-07)", async () => {
   const d = deps([say("Could you tell me which Scouts are in the troop?"), call("troop_roster")]);
   const r = await handleAgent3(d, body([Q]), "ip");

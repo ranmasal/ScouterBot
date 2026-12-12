@@ -28,12 +28,32 @@ const CATEGORY = { rank: 'rank', ranks: 'rank', 'merit badge': 'merit_badge', me
 const placeholders = (n) => Array(n).fill('?').join(',');
 const list = (v) => (Array.isArray(v) ? v : v === undefined || v === null || v === '' ? [] : String(v).split(/\s*,\s*/));
 const ranksIn = (v) => list(v).map((r) => RANKS.find((x) => x.toLowerCase() === String(r).trim().toLowerCase())).filter(Boolean);
-const statusList = (map, v) => { const s = String(v || '').trim().toLowerCase(); return s ? map[s] || null : []; };
+// One status, or several ("not started, awaiting approval"; "started or completed"): their union. Any unknown one
+// refuses the whole lookup (core run 2026-12-11, Totin' Chip: a list was refused, then only "not started" was asked).
+const statusList = (map, v) => {
+  const s = String(v || '').trim().toLowerCase();
+  if (!s) return [];
+  if (map[s]) return map[s];
+  const parts = s.split(/\s*(?:,|;|\/|\bor\b|\band\b)\s*/).filter(Boolean);
+  if (parts.length < 2 || parts.some((p) => !map[p])) return null;
+  return [...new Set(parts.flatMap((p) => map[p]))];
+};
 
 /** Match the leader's spelling of an item to the names in the records (all versions share one name). */
 export function findItem(lib, name, category) {
-  const want = itemKey(name);
   const cat = CATEGORY[String(category || '').toLowerCase()] || null;
+  const found = findIn(lib, name, cat);
+  if (found.matches.length || (found.candidates && found.candidates.length) || !cat) return found;
+  // Not in the category given: the model guessed the category wrong (held-out H4, 2026-12-12: an award asked for as a
+  // merit badge was "not found"). Look in every category and say what the item is.
+  const any = findIn(lib, name, null);
+  if (!any.matches.length) return found;
+  const kinds = [...new Set(any.matches.map(([c]) => c.replace('_', ' ')))].join(' / ');
+  const an = (w) => (/^[aeiou]/i.test(w) ? `an ${w}` : `a ${w}`);
+  return { ...any, versions: `${any.versions ? `${any.versions} ` : ''}"${name}" is ${an(kinds)}, not ${an(String(category))}; looked it up as ${an(kinds)}.` };
+}
+function findIn(lib, name, cat) {
+  const want = itemKey(name);
   const all = lib.select(`SELECT DISTINCT category, item FROM item_progress${cat ? ' WHERE category = ?' : ''}`, cat ? [cat] : []).rows;
   const exact = all.filter(([, i]) => itemKey(i) === want);
   if (exact.length) return { matches: exact };
@@ -60,10 +80,12 @@ function advancementStatus(lib, a) {
     const found = [];
     for (const w of wanted) {
       const f = findItem(lib, w, a.category);
-      if (!f.matches.length) return notFound(w, f);
+      // Several items: use the ones found and name the ones not found, rather than refusing them all.
+      if (!f.matches.length) { if (wanted.length === 1) return notFound(w, f); notes.push(notFound(w, f).note); continue; }
       if (f.versions) notes.push(f.versions);
       found.push(...f.matches);
     }
+    if (!found.length) return { columns: [], rows: [], note: notes.join(' ') };
     where.push(`(i.category || '|' || i.item) IN (${placeholders(found.length)})`); params.push(...found.map(([c, i]) => `${c}|${i}`));
     title = found.map(([, i]) => i).join(', ');
   } else {
@@ -234,6 +256,10 @@ export function runUnitTool(lib, name, args, n) {
   const fn = UNIT_TOOLS[name];
   if (!fn) return null;
   const a = args || {};
+  // A filter that leaves out every rank can match no Scout: refuse it rather than return "0 rows", which reads as an
+  // answer (core run 2026-12-11: "no Scouts are waiting for a conference", from a call that excluded every rank).
+  if (ranksIn(a.exclude_current_rank).length === RANKS.length)
+    return { n: n - 1, result: null, text: `Not run: exclude_current_rank lists every rank (${a.exclude_current_rank}), so no Scout could match. Leave out only the ranks the question leaves out (for example Eagle), or leave the setting out.` };
   const run = (x) => { try { return fn(lib, x); } catch (e) { return { columns: [], rows: [], note: `This lookup failed (${String(e.message || e).slice(0, 120)}). Try different parameters.` }; } };
   const result = run(a);
   const scope = scopeOf(name, a);

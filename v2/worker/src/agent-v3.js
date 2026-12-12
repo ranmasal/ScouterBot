@@ -236,6 +236,22 @@ export async function handleAgent3(deps, b, ip) {
       if (spare && !tools.length && !nudged.has("look") && !nudged.has("ask") && out.text.length > 300) {
         nudge("look", "that answer was written without looking anything up. Policy and requirements come from the official sources (search_official_guides, get_official_requirements, cited), and facts about the unit from the unit tools. Look first, then answer. If this question truly needs no lookup, give the same answer again."); continue;
       }
+      // Sent back to look, and answered again from general knowledge: the Worker searches the official guides with the
+      // leader's own question and asks once more, so policy comes from the sources (core run 2026-12-11, texting).
+      if (spare && !tools.length && nudged.has("look") && !nudged.has("searched") && out.text.length > 300 && firstUser) {
+        const id = `auto_search_${n}`;
+        const query = String(firstUser.content).slice(0, 300);
+        push({ role: "assistant", content: "", tool_calls: [{ id, type: "function", function: { name: "search_official_guides", arguments: JSON.stringify({ query }) } }] });
+        let content = "No matching passages in the indexed official guides.";
+        try {
+          const blocks = sourceBlocks((await retrieveChunks(deps, query)).slice(0, 4), sources.reduce((a, x) => Math.max(a, x.id), 0) + 1);
+          blocks.forEach(({ c: ch }) => sources.push({ id: ch.id, title: ch.title, section: ch.section, url: ch.url }));
+          if (blocks.length) content = blocks.map((x) => x.block).join("\n\n");
+        } catch { content = "Search is temporarily unavailable."; }
+        push({ role: "tool", tool_call_id: id, name: "search_official_guides", content });
+        nudge("searched", "ScouterBot searched the official guides with the leader's question (results above). Answer from them and cite with [n]; if they do not cover it, say so plainly and label anything else as general knowledge.");
+        continue;
+      }
       const stray = ungroundedScouts(out.text, q);
       if (spare && stray.length && !nudged.has("scouts")) {
         nudge("scouts", `these Scout codes are not in any result for this question: ${stray.slice(0, 8).join(", ")}. Every fact about a Scout must come from a tool result; look it up or leave it out.`); continue;

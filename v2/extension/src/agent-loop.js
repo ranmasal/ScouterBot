@@ -8,6 +8,8 @@ import { runUnitTool, placeResults } from './agent/tools.js';
 
 /** Agent v3: runs the purpose-built tools for one question and keeps every result whole, numbered, for the leader's
  *  tables. run() returns the text for the model, or null for tools it does not handle (e.g. read_current_page). */
+const TOOL_HINT = 'advancement_status (any item, several items or a whole category, by status: earned, completed = waiting for approval, counselor approved, started, not started), requirement_status (requirements of one item, or of ranks), rank_progress (next rank, steps left, next step), counts, court_of_honor, troop_roster.';
+
 export function unitTools3(lib) {
   const results = new Map();
   let n = 0;
@@ -19,10 +21,11 @@ export function unitTools3(lib) {
         // Only an agreed result becomes a table the leader sees; one query alone is looking around, not a fact.
         const a = args || {};
         const sqlA = String(a.sql_a || a.sql || '');
-        if (!a.sql_b) return `${lib.query(sqlA)}\n(Looked around only: nothing here can be placed for the leader. For a fact, call query_unit_data with sql_a and sql_b, two queries built different ways; the computer compares them.)`;
+        if (!a.sql_b) return `${lib.query(sqlA)}\n(Looked around only: nothing here can be placed for the leader. For a fact, call query_unit_data with sql_a and sql_b, two queries built different ways; the computer compares them. Most questions have a unit tool that gives a table you can place: ${TOOL_HINT})`;
         // The same query twice checks nothing (H11, 2026-12-08).
         const same = (x) => String(x).toLowerCase().replace(/\s+/g, ' ').replace(/;\s*$/, '').trim();
-        if (same(sqlA) === same(a.sql_b)) return `${lib.query(sqlA)}\n(Looked around only: sql_b is the same query as sql_a, so nothing was checked and nothing can be placed. A check needs a second query built a different way, for example from another table or with NOT EXISTS instead of NOT IN.)`;
+        // Held-out H8, 2026-12-12: the same query twice, three times over, then a result that did not exist was placed.
+        if (same(sqlA) === same(a.sql_b)) return `${lib.query(sqlA)}\n(Looked around only: sql_b is the same query as sql_a, so nothing was checked and nothing can be placed. A check needs a second query built a different way, for example from another table or with NOT EXISTS instead of NOT IN. Most questions have a unit tool that gives a table you can place: ${TOOL_HINT})`;
         const checked = checkedLookup(lib, { sql_a: sqlA, sql_b: a.sql_b });
         if (!/^CHECK: AGREE/.test(checked)) return `${checked}\n(No result to place: the two queries disagree. Read both, decide which reading of the question is right, and try again, or use a unit tool.)`;
         const lines = lib.query(sqlA, { maxRows: 100000, maxChars: 10_000_000 }).split('\n').filter((l) => !/^\(/.test(l));
@@ -33,6 +36,7 @@ export function unitTools3(lib) {
       }
       const out = runUnitTool(lib, name, args, n + 1);
       if (!out) return null;
+      if (!out.result) return out.text; // refused before running: no result number, nothing to place
       n = out.n;
       results.set(out.n, out.result);
       return out.text;

@@ -70,10 +70,23 @@ test('v3 tools: an empty result says which setting emptied it; long results are 
   const one = [['S1', 'Star', 'Life', 6, 0, 1, 90, 'scoutmaster conference']];
   const lib = { select: (sql) => ({ columns: cols, rows: /NOT IN/.test(sql) ? [] : one }) };
   const t = unitTools3(lib);
-  const text = t.run('rank_progress', { next_step: 'scoutmaster conference', exclude_current_rank: 'Scout, Tenderfoot, Second Class, First Class, Star, Life, Eagle' });
-  assert.match(text, /every rank left out, so no Scout can match \(0 row\(s\)\)/);
-  assert.match(text, /without exclude_current_rank \("Scout, Tenderfoot, Second Class, First Class, Star, Life, Eagle"\): 1 row\(s\)/);
+  const text = t.run('rank_progress', { next_step: 'scoutmaster conference', exclude_current_rank: 'Star' });
+  assert.match(text, /^RESULT 1: .*every rank except Star \(0 row\(s\)\)/);
+  assert.match(text, /without exclude_current_rank \("Star"\): 1 row\(s\)/);
   assert.match(text, /without next_step \("scoutmaster conference"\): 0 row\(s\)/);
+  // Leaving out every rank can match no Scout: refused, with no result number to place (core run 2026-12-11).
+  const all = t.run('rank_progress', { next_step: 'scoutmaster conference', exclude_current_rank: 'Scout, Tenderfoot, Second Class, First Class, Star, Life, Eagle' });
+  assert.match(all, /^Not run: exclude_current_rank lists every rank/);
+  assert.equal(t.results.size, 1);
+  assert.match(t.run('troop_roster', {}), /^RESULT 2:/, 'the refused call used no result number');
+  // Several statuses at once are their union; an unknown one in the list is still refused.
+  const seen = [];
+  const multi = unitTools3({ select: (sql, params) => { seen.push(params); return /DISTINCT category, item/.test(sql) ? { columns: ['category', 'item'], rows: [['award', "Totin' Chip"]] } : { columns: ['scout'], rows: [['S1']] }; } });
+  assert.doesNotMatch(multi.run('advancement_status', { item: "Totin' Chip", status: 'not started, awaiting approval' }), /Unknown status/);
+  assert.deepEqual(seen.at(-1).slice(1), ['not started', 'completed', 'counselor approved']);
+  multi.run('advancement_status', { item: "Totin' Chip", status: 'started or completed' });
+  assert.deepEqual(seen.at(-1).slice(1), ['started', 'completed']);
+  assert.match(multi.run('advancement_status', { item: "Totin' Chip", status: 'not started, almost' }), /Unknown status "not started, almost"/);
   const wide = Array.from({ length: 40 }, (_, i) => [`S${i + 1}`, 'Scout', 'x'.repeat(1000)]);
   const big = unitTools3({ select: () => ({ columns: ['scout', 'current_rank', 'which'], rows: wide }) });
   const out = big.run('advancement_status', { category: 'merit badge' });
@@ -131,6 +144,15 @@ test('v3 tools: rows too long are cut short, never all hidden; Scoutbook\'s own 
   assert.match(t.run('requirement_status', { item: 'Cyber Chip' }), /has 3 versions/);
   // Different items that share a word are still asked about, not merged.
   assert.match(t.run('advancement_status', { item: 'Cyber' }), /matches more than one item/);
+  // H4, 2026-12-12: an award asked for as a merit badge is looked up as what it is, and said so.
+  const wrongCat = t.run('advancement_status', { item: 'Cyber Chip', category: 'merit badge' });
+  assert.doesNotMatch(wrongCat, /No item named/);
+  assert.match(wrongCat, /"Cyber Chip" is an award, not a merit badge; looked it up as an award/);
+  // Several items: the ones found are used, the missing one is named, not the whole lookup refused.
+  const some = t.run('advancement_status', { items: 'Swimming, Personal Safety Awareness', status: 'not earned' });
+  assert.match(some, /^RESULT \d+:/);
+  assert.match(some, /No item named "Personal Safety Awareness"/);
+  assert.deepEqual(seen.at(-1)[1].slice(0, 1), ['merit_badge|Swimming']);
 });
 
 test('network errors are thrown to the caller, not turned into answers', async () => {
