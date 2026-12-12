@@ -200,6 +200,7 @@ export async function handleAgent3(deps, b, ip) {
   };
   const nudged = new Set();
   let repeats = 0;
+  let lastRepeated = null; // the result a repeated lookup already had
   const push = (m) => { messages.push(m); added.push(m); };
   const nudge = (kind, text) => { nudged.add(kind); push({ role: "user", content: `(ScouterBot check: ${text})` }); };
 
@@ -222,8 +223,17 @@ export async function handleAgent3(deps, b, ip) {
         ? "If a result also holds rows that are not the answer (other statuses, Scouts you are not naming), call the tool again with settings that keep only the answer (status, scouts, exclude_current_rank, limit, ...) and place that new result."
         : "These results cannot be narrowed by running the tool again, so place the one that answers the question as it is.";
       // A last answer that only says what it is about to do ("I'll check ...") answers nothing: ask once more for the answer.
-      if (final && !nudged.has("finish") && /^(I['’]ll|I will|Let me|First,? I|Now I)\b/i.test(out.text.trim()) && !/\[\[\s*result/i.test(out.text) && out.text.length < 400) {
+      const announceOnly = /^(I['’]ll|I will|I['’]m (looking|checking|going|searching|getting)|I am (looking|checking|going|searching|getting)|Let me|First,? I|Now I)\b/i.test(out.text.trim()) && !/\[\[\s*result/i.test(out.text) && out.text.length < 400;
+      if (final && !nudged.has("finish") && announceOnly) {
         nudge("finish", `no more lookups are possible. Answer the question now: place the result that answers it with [[result n]]${available}, or say plainly that you could not answer it and why.`); continue;
+      }
+      // Still only an announcement after that: show the leader the result of the lookup the model itself made (the one
+      // it kept repeating, else its latest), unchanged and labelled, rather than an empty answer (core run 2026-12-12:
+      // Court of Honor and counselor-approved ended "I'll check ..." / "I'm looking ..." with the right result in hand).
+      if (final && nudged.has("finish") && announceOnly && ids.length) {
+        const r = lastRepeated && results.has(lastRepeated) ? lastRepeated : Math.max(...ids);
+        const reply = `${out.text}\n\n(ScouterBot: the answer was not finished, so here is the result of the lookup it made, unchanged. Check that it answers your question.)\n\n[[result ${r}]]`;
+        return { status: 200, body: { reply, sources: [], added, remainingToday: rl.remaining } };
       }
       const spare = n < MAX_CALLS - 2;
       const tools = q.filter((m) => m.role === "tool");
@@ -280,6 +290,7 @@ export async function handleAgent3(deps, b, ip) {
       if (done.has(keyOf(c))) {
         repeats++;
         const r = resultOfCall(done.get(keyOf(c)));
+        if (r) lastRepeated = r;
         const content = r
           ? `You already ran exactly this: it is RESULT ${r} above. If its rows answer the question, show them with [[result ${r}]]; otherwise change the parameters, or answer.`
           : "You already ran exactly this; its result is above. Use it, change the parameters, or answer.";

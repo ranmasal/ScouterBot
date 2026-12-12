@@ -1,6 +1,17 @@
-# ScouterBot v2: session handoff (updated 2026-12-10)
+# ScouterBot v2: session handoff (updated 2026-12-12)
 
-**Start here (2026-12-12):** the held-out tool fixes (c82e504: long rows cut short instead of hiding all; "approved"
+**Start here (2026-12-12, autonomous day; the leader was away and asked Claude to apply fixes it could reasonably
+believe correct, within the day's 8,000-neuron Worker budget):**
+- Held-out re-run `20261212-140728` (H4, H5, H8, H11-H14 answered; H15 skipped at the 2,000 cap; 1,823 neurons, run
+  on the c82e504 tools). **For the leader to judge:** `C:\Users\ranma\Downloads\ScouterBot-holdout-review-20261212-140728.html`.
+  Structure only: H11-H14 and H5 placed tables; H4 and H8 did not. Their lookups (already seen by the leader's yes)
+  showed two more tool classes: H4 asked for an award as a merit badge ("not found"); H8 sent the same SQL twice.
+- Fixes 0ee78dd, deployed (Worker b62f3f4a): several statuses at once (union); a filter excluding every rank refused;
+  a wrong category corrected and said; with several items the missing ones named, not fatal; raw-query notes list the
+  unit tools; a policy answer that ignores the look-first check gets a Worker-run guide search with the question.
+- Core run after these fixes: see below (in progress when this was written).
+
+**Earlier start-here (2026-12-12 plan):** the held-out tool fixes (c82e504: long rows cut short instead of hiding all; "approved"
 and "completed" accepted; versions of one item used together) are deployed (Worker b899d502) and passed the free
 checks, NOT yet measured live. Proposed next (state the cost and get the leader's yes first): one fresh held-out run of
 the three wrong ones plus the five never run, `--agent v3 --holdout C:\Users\ranma\Downloads\ScouterBot-holdout.txt

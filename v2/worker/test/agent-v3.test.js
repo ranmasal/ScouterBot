@@ -149,6 +149,19 @@ test("v3: the last-chance check names the results that can be placed", async () 
   assert.ok(last.some((m) => m.role === "tool" && /it is RESULT 1 above/.test(m.content)));
 });
 
+test("v3: an answer that stays an announcement shows the result of the model's own lookup, labelled (core run, 2026-12-12)", async () => {
+  const args = { status: "not earned", item: "Totin' Chip" };
+  const d = deps([call("advancement_status", args, "c2"), call("advancement_status", args, "c3"), say("I'm looking for Scouts who have not earned it."), say("I'll check which Scouts have not earned it.")]);
+  const r = await handleAgent3(d, body([Q, asked, result]), "ip");
+  assert.equal(r.status, 200);
+  assert.match(r.body.reply, /the answer was not finished, so here is the result of the lookup it made, unchanged/);
+  assert.match(r.body.reply, /\[\[result 1\]\]$/);
+  assert.ok(d.seen.at(-1).messages.some((m) => /no more lookups are possible/.test(m.content)), "the model was asked once first ('I'm looking' counts as an announcement)");
+  // A real answer after the check is kept as the model wrote it.
+  const ok = deps([call("advancement_status", args, "c2"), call("advancement_status", args, "c3"), say("I'll check."), say("Not earned yet: [[result 1]]")]);
+  assert.equal((await handleAgent3(ok, body([Q, asked, result]), "ip")).body.reply, "Not earned yet: [[result 1]]");
+});
+
 test("v3: a lookup repeated word for word twice ends the loop with a final, tool-free call", async () => {
   const args = { item: "Totin' Chip", status: "not earned" };
   const d = deps([call("advancement_status", args, "c1"), call("advancement_status", args, "c1"), say("[[result 1]]")]);
