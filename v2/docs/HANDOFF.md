@@ -9,7 +9,20 @@ believe correct, within the day's 8,000-neuron Worker budget):**
 - Fixes 0ee78dd, deployed (Worker b62f3f4a): several statuses at once (union); a filter excluding every rank refused;
   a wrong category corrected and said; with several items the missing ones named, not fatal; raw-query notes list the
   unit tools; a policy answer that ignores the look-first check gets a Worker-run guide search with the question.
-- Core run after these fixes: see below (in progress when this was written).
+- Core run after these fixes, `20261212-141141`: **28/36 graded (78%), right every time 9/15** (best so far; v2 4/15,
+  v3 8/15 on 12-08 and 12-11), 5,138 neurons, 9 third tries skipped at the cap. Still failing: "closest to next rank"
+  3/3 (the model places the full sorted table instead of the closest few: a reading question for the leader, not
+  fixed in code); Court of Honor and counselor once each (repeated the call, then "I'll check ..." / "I'm looking
+  ..."); Totin' Chip once (placed "not started" only); one-Scout badges once (typed the table, no count stated);
+  Eagle-required once ASKED.
+- Fix 69941a4, deployed (Worker 4ecafb2e), not yet measured: "I'm looking ..." counts as an announcement; an answer
+  that is still only an announcement after the last check shows the model's own lookup result, unchanged and labelled.
+- H15 answered (`20261212-141918`, 112 neurons). **All 8 held-out answers for the leader to judge on one page:**
+  `C:\Users\ranma\Downloads\ScouterBot-holdout-review-20261212-140728+20261212-141918.html` (review-holdout.mjs now
+  takes several run ids).
+- Day total ~7,200 of the Worker's 8,000. The leader should reload the extension in Chrome (Claude in Chrome cannot
+  open chrome://extensions). Next: the leader judges the 8; then a core run to measure 69941a4; then the decision on
+  v3 as default, and on "closest" (top few vs full sorted table).
 
 **Earlier start-here (2026-12-12 plan):** the held-out tool fixes (c82e504: long rows cut short instead of hiding all; "approved"
 and "completed" accepted; versions of one item used together) are deployed (Worker b899d502) and passed the free

@@ -20,8 +20,11 @@ const nameOf = new Map([...t.codeOf].map(([s, code]) => [code, String(s.name || 
 const unmask = (text) => String(text || '').replace(/\bS\d{1,3}\b/g, (c) => (nameOf.has(c) ? `${nameOf.get(c)} (${c})` : c));
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-const dir = new URL(`./runs/${runId}/trajectories/`, import.meta.url);
-const items = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(new URL(f, dir), 'utf8')))
+// Several runs (comma-separated ids) make one page, e.g. a run and the question it finished later.
+const items = runId.split(',').flatMap((id) => {
+  const dir = new URL(`./runs/${id.trim()}/trajectories/`, import.meta.url);
+  return readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(new URL(f, dir), 'utf8')));
+})
   .sort((a, b) => Number(String(a.id).slice(1)) - Number(String(b.id).slice(1)) || a.rep - b.rep);
 
 const cards = items.map((j, i) => `<section data-i="${i}">
@@ -56,7 +59,7 @@ document.addEventListener('click', (e) => { const b = e.target.closest('.judge b
 draw();
 </script></body></html>`;
 
-const out = resolve(outArg || join(dirname(resolve(csvPath)), `ScouterBot-holdout-review-${runId}.html`));
+const out = resolve(outArg || join(dirname(resolve(csvPath)), `ScouterBot-holdout-review-${runId.replace(/,/g, "+")}.html`));
 if (/[\\/]OneDrive[\\/].*[\\/]ScouterBot[\\/]/i.test(out)) { console.error('Refusing to write Scout names inside the project folder; give a path outside it.'); process.exit(2); }
 writeFileSync(out, html);
 console.log(`Review page (${items.length} answers): ${out}`);
