@@ -22,9 +22,9 @@ WHERE INFORMATION IS
 - What the records do not hold: they are Scoutbook's advancement export only (ranks, merit badges, awards and their requirements). They have no patrols or dens, positions held, camping nights, service hours, hiking miles, attendance, dues, Order of the Arrow membership or personal details. Where a requirement covers one of these (for example nights of camping or hours of service), the records show only that requirement's status, not the count itself.
 - Unit tools (computed exactly from those records by Scoutbook's rules):
   - troop_roster: every Scout (or those holding given ranks), current rank, rank being worked on.
-  - advancement_status: each Scout's status on one item (badge, award or rank, any spelling), several items, a whole category or every category; statuses are earned, not earned, awaiting approval, counselor approved (merit badges: the leader still has to approve), in progress, started, not started.
-  - requirement_status: each Scout's status on the official requirements of one item, or of the ranks above each Scout's current rank.
-  - rank_progress: each Scout's next rank: approved, awaiting approval, steps left (including the Scoutmaster conference and board of review), percent approved, next step.
+  - advancement_status: each Scout's status on WHOLE items (one, several, a category or every category): earned, not earned, awaiting approval, counselor approved (merit badges: the leader still has to approve), in progress, started, not started.
+  - requirement_status: each Scout's status on SINGLE requirements, of one item or of the ranks above each Scout's current rank.
+  - rank_progress: one row per Scout for his next rank: approved, awaiting approval, steps left (including the Scoutmaster conference and board of review), percent approved, next step. Readiness and how close Scouts are come from here.
   - court_of_honor: what to buy for the next regular Court of Honor, or for an Eagle Court of Honor.
   - counts: how many merit badges / awards / ranks each Scout has earned, or how many Scouts earned each item.
   - eagle_progress: each Scout's 13 Eagle-required merit badge slots (choice slots counted once) and progress toward the 21 merit badges.
@@ -49,10 +49,10 @@ const RANKS = "Scout, Tenderfoot, Second Class, First Class, Star, Life, Eagle (
 export const TOOLS3 = [
   V2_BY_NAME.search_official_guides,
   V2_BY_NAME.get_official_requirements,
-  fn("troop_roster", "Every Scout in the unit: code, current rank, rank being worked on.", {
+  fn("troop_roster", "Every Scout in the unit: code, current rank, rank being worked on. Nothing about progress: for how far along a Scout is toward the next rank use rank_progress.", {
     current_rank: s(`Only Scouts holding these ranks: ${RANKS}`), exclude_current_rank: s(`Leave out Scouts holding these ranks: ${RANKS}`),
   }),
-  fn("advancement_status", "Each Scout's status on one item, several items, or a whole category (or every category), in Scoutbook's terms.", {
+  fn("advancement_status", "Each Scout's status on WHOLE items (a badge, award or rank as a whole): earned, awaiting approval, counselor approved, started, not started. Not for single requirements inside an item (requirement_status), not for readiness for a Scoutmaster conference or board of review (rank_progress), not for counting the 13 Eagle-required slots (eagle_progress), not for totals or rankings (counts).", {
     item: s("A merit badge, award or rank, any spelling (e.g. Totin' Chip, First Aid, Star). Leave out to cover a whole category."),
     items: s("Several items, comma-separated, instead of item"),
     category: s("merit badge | award | rank | all (needed when no item is given)"),
@@ -63,13 +63,13 @@ export const TOOLS3 = [
     scouts: s("Only these Scout codes, comma-separated"),
     group_by: s("scout (one row per Scout, items listed) | item (one row per item, Scouts listed) | none (one row per Scout and item)"),
   }),
-  fn("requirement_status", "Each Scout's status on the official requirements of one item, or of every rank above each Scout's current rank (category rank).", {
+  fn("requirement_status", "Each Scout's status on SINGLE requirements: of one item, or of the ranks above each Scout's current rank (category rank). One row per Scout and requirement, so results are long. Not for whether a Scout is ready for a conference or board of review, or how close he is to the next rank: rank_progress answers that per Scout.", {
     item: s("A merit badge, award or rank"), category: s("rank, to cover the ranks above each Scout's current rank"),
     requirement: s("One requirement number, e.g. 8 or 5a"), status: s("approved | awaiting approval | not done | not approved. Scoutbook's word completed (= waiting for approval) works too"),
     scouts: s("Only these Scout codes, comma-separated"),
     next_rank_only: { type: "boolean", description: "Ranks: only each Scout's next rank" },
   }),
-  fn("rank_progress", "Each Scout's NEXT rank: approved, awaiting approval, steps left (every requirement not approved, including the Scoutmaster conference and board of review), percent approved, next step.", {
+  fn("rank_progress", "One row per Scout for his NEXT rank: requirements approved, awaiting approval, steps left (every requirement not approved, including the Scoutmaster conference and board of review), percent approved, and next_step (what he needs next: requirements, Scoutmaster conference, board of review, or the Eagle application to council). The tool for readiness and for how close Scouts are; the single requirements behind it are in requirement_status.", {
     next_step: s("requirements | scoutmaster conference | board of review | eagle application to council"),
     exclude_current_rank: s(`Leave out Scouts holding these ranks: ${RANKS}`), current_rank: s(`Only Scouts holding these ranks: ${RANKS}`),
     min_percent: { type: "number", description: "Only Scouts at or above this percent approved" },
@@ -78,7 +78,7 @@ export const TOOLS3 = [
     order_by: s("steps left | percent approved"), limit: { type: "number", description: "How many rows" },
   }),
   fn("court_of_honor", "What to buy for a Court of Honor, by the unit's rules (Cub Scout items and a pending Eagle's Eagle items are left out of a regular one and listed in the note).", { kind: s("regular | eagle") }),
-  fn("counts", "Counts of what has been earned (approved): per Scout, or Scouts per item.", {
+  fn("counts", "Totals of what has been earned (approved): how many per Scout, or how many Scouts per item, with rankings. Not for Eagle-required slots (eagle_progress) or the status of particular items (advancement_status).", {
     category: s("merit badge | award | rank"), group_by: s("scout | item"), order: s("desc | asc"),
     scouts_exactly: { type: "number", description: "group_by item: only items earned by exactly this many Scouts" }, limit: { type: "number", description: "How many rows" },
   }),
@@ -88,7 +88,7 @@ export const TOOLS3 = [
     min_slots: { type: "number", description: "Only Scouts with at least this many of the 13 slots earned (13 = all Eagle-required done)" },
     order_by: s("slots (most first) | scout"), limit: { type: "number", description: "How many rows" },
   }),
-  fn("query_unit_data", `Last resort when no unit tool fits: read-only SQLite over the raw records. For a fact give TWO independent SELECTs built different ways; the computer runs both and compares them (CHECK: AGREE or DISAGREE). Only an agreed result can be placed, and it is shown to the leader as worked out from the raw records. sql_a alone is for looking around.\n${UNIT_SCHEMA}`, {
+  fn("query_unit_data", `Last resort, only when none of the unit tools above returns the facts asked for: read-only SQLite over the raw records. For a fact give TWO independent SELECTs built different ways; the computer runs both and compares them (CHECK: AGREE or DISAGREE). Only an agreed result can be placed, and it is shown to the leader as worked out from the raw records. sql_a alone is for looking around.\n${UNIT_SCHEMA}`, {
     interpretation: s("How you read the question: which Scouts, every condition, what to report"),
     sql_a: s("First SELECT (or WITH ... SELECT)"), sql_b: s("Second SELECT, built a different way"),
   }, ["sql_a"]),
