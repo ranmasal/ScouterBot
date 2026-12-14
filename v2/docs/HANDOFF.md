@@ -4,8 +4,12 @@
 after b84e9db (deployed, Worker 27fef962): requirement_status shows recorded requirements when an item has no official
 list (33 awards, 32 badges, 14 ranks were silently empty); a name that is a rank requirement is found as one; new
 eagle_progress tool (13 Eagle-required slots, each choice once). **Held-out, latest verdict for all 15: Right 10,
-Partly 4, Wrong 1 (H14).** Core not re-measured since b84e9db and 69941a4 (last: 9/15 right every time, run
-`20261212-141141`). Open: H14's cause (needs the leader's yes to read its lookups); a core run to check for
+Partly 4, Wrong 1 (H14).** **Core re-measured after b84e9db (run `20261214-135402`): 30/36 graded (83%), right every
+time 11/15** (v2 4/15; v3 8/15 on 12-08 and 12-11, 9/15 on 12-12), 5,212 neurons, 9 third tries skipped at the cap.
+Still failing: "closest" 3/3 (full table placed, or 0 Scouts named; the leader decides the reading); once each: board
+of review (right prose, but placed a 508-row requirement table), texting (the guide search did not surface the Youth
+Protection digital rule; it said nothing forbids texting), Communication 8 (counted S8, awaiting approval, as not
+done). Open: H14's cause (needs the leader's yes to read its lookups); a core run to check for
 regressions (~5,000 neurons); the leader's decision on "closest" and on v3 as default; the leader reloads the
 extension in Chrome.
 
