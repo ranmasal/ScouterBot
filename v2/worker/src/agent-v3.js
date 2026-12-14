@@ -137,6 +137,22 @@ async function think(deps, messages, final) {
   throw err;
 }
 
+export const REVIEW_SYSTEM = `You check an answer for an adult leader of Scouting America before the leader sees it. You did not write it and you have no stake in it. Compare the leader's question with the table(s) the answer shows, which are drawn from the unit's records, and with the answer's own words.
+Scoutbook terms: "completed" = done by the Scout and waiting for a leader's approval (not earned yet, and not "not done"); "approved" or "earned" = verified by a leader. A Scout's rank is his current_rank; the rank he is working on is not his rank.`;
+
+/** Fresh, tool-free call: null when the answer passes the criteria, else one sentence naming the problem. */
+export async function reviewAnswer(deps, question, tables, reply) {
+  const user = `QUESTION:\n${String(question).slice(0, 1500)}\n\nTABLE(S) THE ANSWER SHOWS:\n${tables}\n\nTHE ANSWER'S WORDS ([[result n]] marks where a table is shown):\n${String(reply).slice(0, 3000)}\n\nCheck each point:\n1. Every row shown is something the question asks for: the right Scouts, items and statuses.\n2. Nothing the question asks for is missing, and everyone the question leaves out is left out.\n3. If the question asks for some of them (a number, or the top or closest few), the answer gives that, not everything.\n4. The words agree with the table(s).\nReply with JSON only: {"verdict": "ok"} or {"verdict": "fix", "problem": "<one sentence naming the rows or the condition that are wrong>"}.`;
+  try {
+    const res = await withTimeout(deps.ai.run(deps.cfg.chatModel, { messages: [{ role: "system", content: REVIEW_SYSTEM }, { role: "user", content: user }], max_tokens: 300, temperature: 0, ...(deps.cfg.chatExtra || {}) }), deps.cfg.agentTimeoutMs || 40000);
+    const text = String(readModelOutput(res, new Set()).text || "");
+    if (!/"verdict"\s*:\s*"fix"/i.test(text)) return null;
+    const m = text.match(/"problem"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+    const problem = (m ? m[1].replace(/\\"/g, '"') : "").trim();
+    return problem ? problem.slice(0, 400) : null;
+  } catch { return null; } // a failed check never blocks the answer
+}
+
 /** Scout codes the reply names that no unit result of this question contains. */
 export function ungroundedScouts(reply, questionMessages) {
   const seen = new Set(questionMessages.filter((m) => m.role === "tool").flatMap((m) => String(m.content).match(/\bS\d{1,3}\b/g) || []));
@@ -287,6 +303,14 @@ export async function handleAgent3(deps, b, ip) {
       if (spare && ranks.length && !nudged.has("ranks")) { nudge("ranks", `rank stated wrongly: ${ranks.slice(0, 5).join("; ")}. A Scout's rank is current_rank; the rank he is working on is not his rank.`); continue; }
       const numbers = ungroundedNumbers(out.text.replace(/\[\[\s*result\s+\d+\s*\]\]/gi, " "), q);
       if (spare && numbers.length && !nudged.has("numbers")) { nudge("numbers", `these numbers are not in any result for this question: ${numbers.slice(0, 8).join(", ")}. Take counts from the results (each result says how many rows it has), do not calculate them.`); continue; }
+      // An independent check before the leader sees it: a fresh call that never saw how the answer was made compares the
+      // question with the placed tables and the words, by explicit criteria (2026-12-14; Anthropic's context-engineering
+      // article, the Verifier pattern). Asked once; a "fix" goes back to the model with the problem named.
+      if (cfg.answerReview && spare && placed.length && !nudged.has("review") && firstUser) {
+        const tables = q.filter((m) => m.role === "tool" && placed.some((p) => new RegExp(`^RESULT ${p}:`, "m").test(String(m.content)))).map((m) => String(m.content).slice(0, 6000));
+        const problem = tables.length ? await reviewAnswer(deps, firstUser.content, tables.join("\n\n"), out.text) : null;
+        if (problem) { nudge("review", `an independent check of your answer found a problem: ${problem} Fix it (call a tool with settings that keep only the answer, or place a different result). If the check is wrong, give the same answer again.`); continue; }
+      }
       const { text } = sanitizeCitations(out.text.replace(/\[\s*source\s+(\d{1,2})\s*\]/gi, "[$1]"), sources.map((x) => x.id));
       const cited = new Set([...text.matchAll(/(?<!\[)\[(\d{1,2})\](?!\])/g)].map((x) => Number(x[1])));
       return { status: 200, body: { reply: text, sources: sources.filter((x) => cited.has(x.id)), added, remainingToday: rl.remaining } };

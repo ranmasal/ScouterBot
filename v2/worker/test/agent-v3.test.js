@@ -162,6 +162,33 @@ test("v3: an answer that stays an announcement shows the result of the model's o
   assert.equal((await handleAgent3(ok, body([Q, asked, result]), "ip")).body.reply, "Not earned yet: [[result 1]]");
 });
 
+test("v3: an independent check reviews a placed answer by explicit criteria; a 'fix' goes back once, an 'ok' or a failed check passes (2026-12-14)", async () => {
+  const on = (script) => { const d = deps(script); d.cfg.answerReview = true; return d; };
+  // "fix": the problem goes back to the model once; its next answer is returned without a second check.
+  const d = on([say("Not earned: [[result 1]]"), say('{"verdict": "fix", "problem": "S6 is awaiting approval, which the question counts as earned."}'), say("Not started: [[result 1]]")]);
+  const r = await handleAgent3(d, body([Q, asked, result]), "ip");
+  const review = d.seen[1];
+  assert.equal(review.tools, undefined, "the check has no tools");
+  assert.equal(review.messages.length, 2, "a fresh conversation: no history of how the answer was made");
+  assert.match(review.messages[0].content, /You did not write it/);
+  assert.match(review.messages[1].content, /QUESTION:\nWho hasn't earned their Totin' Chip\?/);
+  assert.match(review.messages[1].content, /RESULT 1: Totin' Chip \(not earned\)/);
+  assert.match(review.messages[1].content, /Nothing the question asks for is missing/);
+  assert.ok(d.seen[2].messages.some((m) => /independent check of your answer found a problem: S6 is awaiting approval/.test(m.content)));
+  assert.equal(r.body.reply, "Not started: [[result 1]]");
+  assert.equal(d.seen.length, 3, "checked once, not again");
+  // ok -> returned as written.
+  const ok = on([say("Not earned: [[result 1]]"), say('{"verdict": "ok"}')]);
+  assert.equal((await handleAgent3(ok, body([Q, asked, result]), "ip")).body.reply, "Not earned: [[result 1]]");
+  // A check that fails never blocks the answer.
+  const broken = on([say("Not earned: [[result 1]]"), undefined]);
+  assert.equal((await handleAgent3(broken, body([Q, asked, result]), "ip")).body.reply, "Not earned: [[result 1]]");
+  // Off (the default in tests): no extra call.
+  const off = deps([say("Not earned: [[result 1]]")]);
+  await handleAgent3(off, body([Q, asked, result]), "ip");
+  assert.equal(off.seen.length, 1);
+});
+
 test("v3: a lookup repeated word for word twice ends the loop with a final, tool-free call", async () => {
   const args = { item: "Totin' Chip", status: "not earned" };
   const d = deps([call("advancement_status", args, "c1"), call("advancement_status", args, "c1"), say("[[result 1]]")]);
