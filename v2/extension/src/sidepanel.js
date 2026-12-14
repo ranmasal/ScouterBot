@@ -3,7 +3,7 @@ import { buildDigest, maskForTroop, restoreCodes, itemRecords } from './advancem
 import { createLibrary } from './library/db.js';
 import { runAgentLoop, unitLibraryTool, describeRound, AGENT_ROUNDS, unitTools3 } from './agent-loop.js';
 
-const V3_UNIT_TOOLS = new Set(['troop_roster', 'advancement_status', 'requirement_status', 'rank_progress', 'court_of_honor', 'counts', 'query_unit_data']);
+const V3_UNIT_TOOLS = new Set(['troop_roster', 'advancement_status', 'requirement_status', 'rank_progress', 'court_of_honor', 'counts', 'eagle_progress', 'query_unit_data']);
 import { runPlan } from './advancement/engine.js';
 import { maskForInterpret, restorePlan } from './advancement/mask.js';
 import { renderPreview } from './preview.js';

@@ -27,6 +27,7 @@ WHERE INFORMATION IS
   - rank_progress: each Scout's next rank: approved, awaiting approval, steps left (including the Scoutmaster conference and board of review), percent approved, next step.
   - court_of_honor: what to buy for the next regular Court of Honor, or for an Eagle Court of Honor.
   - counts: how many merit badges / awards / ranks each Scout has earned, or how many Scouts earned each item.
+  - eagle_progress: each Scout's 13 Eagle-required merit badge slots (choice slots counted once) and progress toward the 21 merit badges.
   - query_unit_data: read-only SQL over the raw records, only when no unit tool fits; a fact needs two queries built different ways, compared by the computer.
 - Official sources: search_official_guides (cited as [n]) and get_official_requirements.
 - read_current_page: the page open in the leader's browser, names replaced.
@@ -81,18 +82,24 @@ export const TOOLS3 = [
     category: s("merit badge | award | rank"), group_by: s("scout | item"), order: s("desc | asc"),
     scouts_exactly: { type: "number", description: "group_by item: only items earned by exactly this many Scouts" }, limit: { type: "number", description: "How many rows" },
   }),
+  fn("eagle_progress", "Each Scout's Eagle-required merit badges as the 13 slots of Eagle requirement 3 (Emergency Preparedness or Lifesaving, Environmental Science or Sustainability, Swimming or Hiking or Cycling each fill one slot), slots earned and left, and merit badges toward the 21.", {
+    current_rank: s(`Only Scouts holding these ranks: ${RANKS}`), exclude_current_rank: s(`Leave out Scouts holding these ranks: ${RANKS}`),
+    scouts: s("Only these Scout codes, comma-separated"),
+    min_slots: { type: "number", description: "Only Scouts with at least this many of the 13 slots earned (13 = all Eagle-required done)" },
+    order_by: s("slots (most first) | scout"), limit: { type: "number", description: "How many rows" },
+  }),
   fn("query_unit_data", `Last resort when no unit tool fits: read-only SQLite over the raw records. For a fact give TWO independent SELECTs built different ways; the computer runs both and compares them (CHECK: AGREE or DISAGREE). Only an agreed result can be placed, and it is shown to the leader as worked out from the raw records. sql_a alone is for looking around.\n${UNIT_SCHEMA}`, {
     interpretation: s("How you read the question: which Scouts, every condition, what to report"),
     sql_a: s("First SELECT (or WITH ... SELECT)"), sql_b: s("Second SELECT, built a different way"),
   }, ["sql_a"]),
   V2_BY_NAME.read_current_page,
 ];
-export const BROWSER_TOOLS3 = new Set(["troop_roster", "advancement_status", "requirement_status", "rank_progress", "court_of_honor", "counts", "query_unit_data", "read_current_page"]);
+export const BROWSER_TOOLS3 = new Set(["troop_roster", "advancement_status", "requirement_status", "rank_progress", "court_of_honor", "counts", "eagle_progress", "query_unit_data", "read_current_page"]);
 const TOOL_NAMES3 = new Set(TOOLS3.map((t) => t.function.name));
 const MAX_CALLS = 8;
 // Settings that narrow a unit result to fewer rows. A tool with none of them (court_of_honor) cannot be re-run narrower,
 // so the checks never tell the model to try (core re-run 2026-12-10: told to, it repeated the same call until stopped).
-const NARROWING = ["status", "scouts", "exclude_current_rank", "current_rank", "limit", "min_percent", "with_progress_only", "next_step", "requirement", "scouts_exactly", "min_items", "next_rank_only", "eagle_required", "sql_a"];
+const NARROWING = ["min_slots", "status", "scouts", "exclude_current_rank", "current_rank", "limit", "min_percent", "with_progress_only", "next_step", "requirement", "scouts_exactly", "min_items", "next_rank_only", "eagle_required", "sql_a"];
 export const NARROWABLE3 = new Set(TOOLS3.filter((t) => NARROWING.some((k) => k in t.function.parameters.properties)).map((t) => t.function.name));
 /** Result numbers in this question's tool messages, and whether any came from a tool that can be re-run narrower. */
 function resultsIn(questionMessages) {

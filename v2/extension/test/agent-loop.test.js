@@ -126,7 +126,7 @@ test('v3 tools: rows too long are cut short, never all hidden; Scoutbook\'s own 
   // H5: "approved" (Scoutbook's word) was refused as an unknown status; "completed" means waiting for approval.
   const seen = [];
   const versions = [['award', 'Cyber Chip Award (Grades 1-3) Retired(12/31/2023)'], ['award', 'Cyber Chip Award (Grades 4-5) Retired(12/31/2023)'], ['award', 'Cyber Chip Award (Grades 6-8) Retired(12/31/2023)'], ['merit_badge', 'Cybersecurity'], ['merit_badge', 'Swimming']];
-  const lib = { select: (sql, params) => { seen.push([sql, params]); return /DISTINCT category, item/.test(sql) ? { columns: ['category', 'item'], rows: versions.filter(([c]) => !params || !params.length || c === params[0]) } : /eagle_required IS NULL/.test(sql) ? { columns: ['item'], rows: [] } : /COUNT\(\*\) FROM item_progress/.test(sql) ? { columns: ['n'], rows: [[0]] } : { columns: ['scout', 'item', 'status'], rows: [['S1', 'x', 'y']] }; } };
+  const lib = { select: (sql, params) => { seen.push([sql, params]); return /DISTINCT category, item/.test(sql) ? { columns: ['category', 'item'], rows: versions.filter(([c]) => !params || !params.length || c === params[0]) } : /LOWER\(description\) LIKE/.test(sql) ? { columns: ['rank', 'requirement', 'description', 'o'], rows: [] } : /COUNT\(\*\) FROM requirement_progress/.test(sql) ? { columns: ['n'], rows: [[3]] } : /eagle_required IS NULL/.test(sql) ? { columns: ['item'], rows: [] } : /COUNT\(\*\) FROM item_progress/.test(sql) ? { columns: ['n'], rows: [[0]] } : { columns: ['scout', 'item', 'status'], rows: [['S1', 'x', 'y']] }; } };
   const t = unitTools3(lib);
   assert.doesNotMatch(t.run('advancement_status', { category: 'merit badge', status: 'approved' }), /Unknown status/);
   assert.deepEqual(seen.at(-1)[1].slice(-1), ['approved'], 'approved = earned');
@@ -166,4 +166,51 @@ test('describeRound lists what the agent tried; unitLibraryTool only handles the
   const lib = { query: (sql) => `ran ${sql}` };
   assert.equal(unitLibraryTool(lib, 'query_unit_data', { sql: 'SELECT 1' }), 'ran SELECT 1');
   assert.equal(unitLibraryTool(lib, 'read_current_page', {}), null);
+});
+
+test('v3 tools: Eagle-required slots count a choice once; recorded requirements shown when no official list; a rank requirement found by name (held-out H4, H5, 2026-12-14)', () => {
+  const mb = [
+    // S1: both Emergency Preparedness and Lifesaving (one slot), Swimming, and Hiking started.
+    ['S1', 'Emergency Preparedness', 'approved'], ['S1', 'Lifesaving', 'approved'], ['S1', 'Swimming', 'approved'], ['S1', 'Hiking', 'started'], ['S1', 'Chess', 'approved'],
+    // S2: every slot.
+    ...['Camping', 'Citizenship in the Community', 'Citizenship in the Nation', 'Citizenship in the World', 'Communication', 'Cooking', 'Lifesaving', 'Sustainability', 'Family Life', 'First Aid', 'Personal Fitness', 'Personal Management', 'Cycling'].map((i) => ['S2', i, 'approved']),
+  ];
+  const lib = { select: (sql, params) => {
+    if (/FROM scouts s/.test(sql)) return { columns: ['scout', 'rank'], rows: [['S1', 'Star'], ['S2', 'Life']] };
+    if (/SELECT scout, item, status FROM item_progress/.test(sql)) return { columns: ['scout', 'item', 'status'], rows: mb };
+    if (/COUNT\(DISTINCT item\)/.test(sql)) return { columns: ['n'], rows: [[mb.filter(([s, , st]) => s === params[0] && st === 'approved').length]] };
+    if (/eagle_required = 1/.test(sql)) return { columns: ['item'], rows: [['Camping'], ['Hiking'], ['Underwater Basket Weaving']] };
+    return { columns: [], rows: [] };
+  } };
+  const t = unitTools3(lib);
+  const out = t.run('eagle_progress', { order_by: 'slots' });
+  const rows = t.results.get(1).rows;
+  assert.deepEqual(rows.map((r) => r.slice(0, 6)), [['S2', 'Life', 13, 0, 13, 8], ['S1', 'Star', 2, 11, 4, 17]], 'a choice slot counts once; the second badge is an elective');
+  assert.match(rows[1][6], /^Camping; Citizenship in the Community/, 'unfilled slots are listed');
+  assert.doesNotMatch(rows[1][6], /Emergency Preparedness or Lifesaving|Swimming or Hiking or Cycling/, 'filled choice slots are not left');
+  assert.match(out, /in no slot here: Underwater Basket Weaving/, 'an Eagle-required badge outside the slots is named, not dropped');
+  assert.equal(t.run('eagle_progress', { min_slots: 13 }).match(/\(1 row\(s\)\)/) !== null, true);
+  // A retired award with no official requirement list: the recorded rows are shown, labelled.
+  const seen = [];
+  const rec = unitTools3({ select: (sql, params) => { seen.push(sql);
+    if (/DISTINCT category, item/.test(sql)) return { columns: ['category', 'item'], rows: [['award', 'Old Award Retired(12/31/2023)']] };
+    if (/COUNT\(\*\) FROM requirement_progress/.test(sql)) return { columns: ['n'], rows: [[0]] };
+    if (/FROM requirements r/.test(sql)) return { columns: ['scout', 'item', 'requirement', 'status', 'date_completed'], rows: [['S3', 'Old Award Retired(12/31/2023)', '1', 'completed, awaiting approval', '2026-01-02']] };
+    return { columns: [], rows: [] };
+  } });
+  const r = rec.run('requirement_status', { item: 'Old Award', status: 'completed' });
+  assert.match(r, /requirements as recorded \(completed\) \(1 row\(s\)\)/);
+  assert.match(r, /no official requirement list for Old Award Retired\(12\/31\/2023\)/);
+  assert.match(rec.run('requirement_status', { item: 'Old Award', status: 'not done' }), /"not done" cannot be answered here/);
+  // A name that is a rank requirement, not a badge or award.
+  const rr = unitTools3({ select: (sql) => {
+    if (/DISTINCT category, item/.test(sql)) return { columns: ['category', 'item'], rows: [['merit_badge', 'Swimming']] };
+    if (/LOWER\(description\) LIKE/.test(sql)) return { columns: ['rank', 'requirement', 'description', 'o'], rows: [['Scout', '6b', 'Personal Safety Awareness', 1], ['Star', '6b', 'Personal Safety Awareness', 5]] };
+    if (/FROM rank_progress p/.test(sql)) return { columns: ['scout', 'rank', 'requirement', 'description', 'status'], rows: [['S4', 'Scout', '6b', 'Personal Safety Awareness', 'not done']] };
+    return { columns: [], rows: [] };
+  } });
+  const ps = rr.run('requirement_status', { item: 'Personal Safety Awareness' });
+  assert.match(ps, /^RESULT 1: "Personal Safety Awareness" \(rank requirements\)/);
+  assert.match(ps, /it is a rank requirement: Scout 6b \(Personal Safety Awareness\); Star 6b/);
+  assert.match(rr.run('advancement_status', { item: 'Personal Safety Awareness' }), /it is a rank requirement: Scout 6b/);
 });

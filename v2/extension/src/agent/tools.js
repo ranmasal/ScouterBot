@@ -66,6 +66,13 @@ function findIn(lib, name, cat) {
   return { matches: near.length === 1 ? near : [], candidates: near.slice(0, 8).map(([c, i]) => `${i} (${c.replace('_', ' ')})`) };
 }
 
+/** Rank requirements whose description contains the name: [[rank, requirement, description], ...]. */
+function rankRequirementsNamed(lib, name) {
+  const want = String(name || '').trim().toLowerCase();
+  if (want.length < 4) return [];
+  return lib.select("SELECT rank, requirement, description, MIN(rank_order) o FROM rank_progress WHERE LOWER(description) LIKE ? GROUP BY rank, requirement, description ORDER BY o, requirement", [`%${want}%`]).rows.slice(0, 8);
+}
+
 const notFound = (name, found) => ({ columns: [], rows: [], note: found.candidates && found.candidates.length
   ? `"${name}" matches more than one item: ${found.candidates.join('; ')}. Call again with the exact name.`
   : `No item named "${name}" in the unit's records or the official catalog.` });
@@ -81,7 +88,14 @@ function advancementStatus(lib, a) {
     for (const w of wanted) {
       const f = findItem(lib, w, a.category);
       // Several items: use the ones found and name the ones not found, rather than refusing them all.
-      if (!f.matches.length) { if (wanted.length === 1) return notFound(w, f); notes.push(notFound(w, f).note); continue; }
+      if (!f.matches.length) {
+        const rr = f.candidates && f.candidates.length ? [] : rankRequirementsNamed(lib, w);
+        const miss = rr.length
+          ? `"${w}" is not a badge or award; it is a rank requirement: ${rr.map(([rank, req, d]) => `${rank} ${req} (${d})`).join('; ')}. Each Scout's status on it is in requirement_status (item "${w}").`
+          : notFound(w, f).note;
+        if (wanted.length === 1) return { columns: [], rows: [], note: miss };
+        notes.push(miss); continue;
+      }
       if (f.versions) notes.push(f.versions);
       found.push(...f.matches);
     }
@@ -148,8 +162,34 @@ function requirementStatus(lib, a) {
   }
   if (!a.item) return { columns: [], rows: [], note: 'Give an item (merit badge, award or rank), or category: rank.' };
   const f = findItem(lib, a.item, a.category);
-  if (!f.matches.length) return notFound(a.item, f);
-  where.push(`(p.category || '|' || p.item) IN (${placeholders(f.matches.length)})`); params.push(...f.matches.map(([c, i]) => `${c}|${i}`));
+  if (!f.matches.length) {
+    // Not a badge or award: it may be a rank requirement by name (held-out H4, 2026-12-14: "Personal Safety
+    // Awareness" is Scout 6b and Star 6b). Look those requirements up and say so.
+    const rr = f.candidates && f.candidates.length ? [] : rankRequirementsNamed(lib, a.item);
+    if (!rr.length) return notFound(a.item, f);
+    const w = [`(p.rank || '|' || p.requirement) IN (${placeholders(rr.length)})`], pr = rr.map(([rank, req]) => `${rank}|${req}`);
+    if (st.length) { w.push(`p.status IN (${placeholders(st.length)})`); pr.push(...st); }
+    if (scouts.length) { w.push(`p.scout IN (${placeholders(scouts.length)})`); pr.push(...scouts); }
+    const r = lib.select(`SELECT p.scout, p.rank, p.requirement, p.description, ${words('p.status')} AS status FROM rank_progress p WHERE ${w.join(' AND ')} ORDER BY ${order}, p.rank_order, p.rowid`, pr);
+    return { ...r, title: `"${a.item}" (rank requirements)${a.status ? ` (${a.status})` : ''}`,
+      note: `"${a.item}" is not a badge or award; it is a rank requirement: ${rr.map(([rank, req, d]) => `${rank} ${req} (${d})`).join('; ')}. Shown for each rank above each Scout's current rank; a Scout who already holds that rank completed it and is not listed.` };
+  }
+  const keys = f.matches.map(([c, i]) => `${c}|${i}`);
+  const official = lib.select(`SELECT COUNT(*) FROM requirement_progress WHERE (category || '|' || item) IN (${placeholders(keys.length)})`, keys).rows[0][0];
+  if (!official) {
+    // No official requirement list (a retired award, a discontinued badge): show what Scoutbook recorded instead of
+    // nothing (H4, 2026-12-14: 47 recorded Cyber Chip rows were dropped; 33 awards and 32 badges are like this).
+    const w = [`(r.category || '|' || r.item) IN (${placeholders(keys.length)})`], pr = [...keys];
+    const recorded = st.filter((x) => x !== 'not recorded');
+    if (st.length) { if (!recorded.length) w.push('0'); else { w.push(`r.status IN (${placeholders(recorded.length)})`); pr.push(...recorded); } }
+    if (a.requirement) { w.push('LOWER(r.requirement) = LOWER(?)'); pr.push(String(a.requirement).replace(/^req(uirement)?\s*/i, '')); }
+    if (scouts.length) { w.push(`r.scout IN (${placeholders(scouts.length)})`); pr.push(...scouts); }
+    const r = lib.select(`SELECT r.scout, r.item, r.requirement, ${words('r.status')} AS status, r.date_completed FROM requirements r WHERE ${w.join(' AND ')} ORDER BY CAST(SUBSTR(r.scout, 2) AS INT), r.item, r.requirement`, pr);
+    const named = f.matches.map(([, i]) => i).join(', ');
+    return { ...r, title: `${named} requirements as recorded${a.requirement ? ` ${a.requirement}` : ''}${a.status ? ` (${a.status})` : ''}`,
+      note: `${f.versions ? `${f.versions} ` : ''}There is no official requirement list for ${named} (retired or discontinued), so these are the requirements as recorded in Scoutbook. A requirement never recorded cannot be listed${st.includes('not recorded') ? ', so "not done" cannot be answered here' : ''}; each Scout's status on the whole item is in advancement_status.` };
+  }
+  where.push(`(p.category || '|' || p.item) IN (${placeholders(f.matches.length)})`); params.push(...keys);
   const r = lib.select(`SELECT p.scout, p.item, p.requirement, p.description, ${words('p.status')} AS status FROM requirement_progress p WHERE ${where.join(' AND ')} ORDER BY ${order}, p.rowid`, params);
   const notStarted = lib.select(`SELECT COUNT(*) FROM item_progress WHERE (category || '|' || item) IN (${placeholders(f.matches.length)}) AND status = 'not started'`, f.matches.map(([c, i]) => `${c}|${i}`)).rows[0][0];
   const named = f.matches.map(([, i]) => i).join(', ');
@@ -212,6 +252,48 @@ function counts(lib, a) {
   return { ...r, title: `${cat.replace('_', ' ')}s earned per Scout` };
 }
 
+// Eagle Scout requirement 3 (BSA, current): 21 merit badges, 13 of them from this list; each choice slot is filled by
+// any one of its badges, and a second badge of a slot counts as an elective. Citizenship in Society is discontinued
+// (leader, 2026-12-08) and counts only as an elective. Held-out H5, 2026-12-14: no tool counted these slots.
+export const EAGLE_SLOTS = [['Camping'], ['Citizenship in the Community'], ['Citizenship in the Nation'], ['Citizenship in the World'], ['Communication'], ['Cooking'],
+  ['Emergency Preparedness', 'Lifesaving'], ['Environmental Science', 'Sustainability'], ['Family Life'], ['First Aid'], ['Personal Fitness'], ['Personal Management'], ['Swimming', 'Hiking', 'Cycling']];
+
+/** Each Scout's Eagle-required merit badge slots (13) and progress toward the 21 merit badges. */
+function eagleProgress(lib, a = {}) {
+  const where = [], params = [];
+  const only = ranksIn(a.current_rank);
+  if (only.length) { where.push(`s.current_rank IN (${placeholders(only.length)})`); params.push(...only); }
+  const ex = ranksIn(a.exclude_current_rank);
+  if (ex.length) { where.push(`(s.current_rank IS NULL OR s.current_rank NOT IN (${placeholders(ex.length)}))`); params.push(...ex); }
+  const scouts = list(a.scouts).filter((c) => /^S\d{1,3}$/.test(c));
+  if (scouts.length) { where.push(`s.scout IN (${placeholders(scouts.length)})`); params.push(...scouts); }
+  const roster = lib.select(`SELECT s.scout, COALESCE(s.current_rank, 'no rank yet') FROM scouts s${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY CAST(SUBSTR(s.scout, 2) AS INT)`, params).rows;
+  const status = new Map();
+  for (const [sc, item, st] of lib.select("SELECT scout, item, status FROM item_progress WHERE category = 'merit_badge'").rows) status.set(`${sc}|${item}`, st);
+  const word = (st) => STATUS_WORDS[st] || st;
+  const rows = [];
+  for (const [sc, rank] of roster) {
+    const earned = EAGLE_SLOTS.map((slot) => slot.find((i) => status.get(`${sc}|${i}`) === 'approved'));
+    const left = EAGLE_SLOTS.filter((_, k) => !earned[k]).map((slot) => {
+      const working = slot.map((i) => [i, status.get(`${sc}|${i}`)]).filter(([, st]) => st && st !== 'not started' && st !== 'approved');
+      return `${slot.join(' or ')}${working.length ? ` [${working.map(([i, st]) => `${slot.length > 1 ? `${i}: ` : ''}${word(st)}`).join('; ')}]` : ''}`;
+    });
+    const total = lib.select("SELECT COUNT(DISTINCT item) FROM item_progress WHERE scout = ? AND category = 'merit_badge' AND status = 'approved'", [sc]).rows[0][0];
+    const slots = earned.filter(Boolean).length;
+    rows.push([sc, rank, slots, 13 - slots, total, Math.max(13 - slots, 21 - total), left.join('; ')]);
+  }
+  const min = Number(a.min_slots) > 0 ? Number(a.min_slots) : 0;
+  let out = rows.filter((r) => r[2] >= min);
+  if (/slot|most|progress/i.test(a.order_by || '')) out = [...out].sort((x, y) => y[2] - x[2] || y[4] - x[4]);
+  if (Number(a.limit) > 0) out = out.slice(0, Math.floor(Number(a.limit)));
+  // Never drop an Eagle-required badge silently: one flagged in the records but in no slot is named.
+  const known = new Set(EAGLE_SLOTS.flat());
+  const extra = lib.select("SELECT DISTINCT item FROM item_progress WHERE category = 'merit_badge' AND eagle_required = 1 ORDER BY item").rows.map((x) => x[0]).filter((i) => !known.has(i));
+  return { columns: ['scout', 'current_rank', 'eagle_slots_earned', 'eagle_slots_left', 'merit_badges_earned', 'badges_still_needed', 'slots_left (status if started)'], rows: out,
+    title: `Eagle-required merit badges (13 slots) and the 21${min ? `; at least ${min} slots earned` : ''}`,
+    note: `Eagle needs 21 merit badges, 13 of them Eagle-required. Choice slots: Emergency Preparedness or Lifesaving; Environmental Science or Sustainability; Swimming, Hiking or Cycling (one fills the slot; a second counts as an elective). Earned = approved by a leader. badges_still_needed = the larger of slots left and badges short of 21. Citizenship in Society is discontinued and counts as an elective only.${extra.length ? ` Flagged Eagle-required in the records but in no slot here: ${extra.join(', ')}.` : ''}` };
+}
+
 function roster(lib, a = {}) {
   const where = [], params = [];
   const only = ranksIn(a.current_rank);
@@ -230,14 +312,15 @@ export const UNIT_TOOLS = {
   rank_progress: rankProgress,
   court_of_honor: courtOfHonor,
   counts,
+  eagle_progress: eagleProgress,
 };
 
 const SHOW_MODEL_ROWS = 60;
 const SHOW_MODEL_CHARS = 12000; // same cap as a raw query; the leader's table always has every row
 // Settings that narrow a result. When a result comes back empty, each is tried alone without it, so the model (and the
 // leader) can see which setting emptied it instead of reading "no rows" as "no Scouts".
-const NARROWING = ['exclude_current_rank', 'current_rank', 'scouts', 'status', 'next_step', 'requirement', 'min_percent', 'with_progress_only', 'eagle_required', 'scouts_exactly', 'min_items'];
-const RANK_SCOPED = new Set(['advancement_status', 'rank_progress', 'troop_roster']);
+const NARROWING = ['exclude_current_rank', 'current_rank', 'scouts', 'status', 'next_step', 'requirement', 'min_percent', 'with_progress_only', 'eagle_required', 'scouts_exactly', 'min_items', 'min_slots'];
+const RANK_SCOPED = new Set(['advancement_status', 'rank_progress', 'troop_roster', 'eagle_progress']);
 
 /** Which Scouts a result covers, said plainly in its title (so a reply cannot claim a filter that was not applied). */
 function scopeOf(name, a) {
