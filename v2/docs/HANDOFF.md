@@ -20,6 +20,10 @@ believe correct, within the day's 8,000-neuron Worker budget):**
 - H15 answered (`20261212-141918`, 112 neurons). **All 8 held-out answers for the leader to judge on one page:**
   `C:\Users\ranma\Downloads\ScouterBot-holdout-review-20261212-140728+20261212-141918.html` (review-holdout.mjs now
   takes several run ids).
+- **Judged by the leader (2026-12-14):** the 8 re-run answers (H4, H5, H8, H11-H15): Right 2, Partly 3, Wrong 3
+  (H4, H5, H14). Latest verdict for all 15 held-out questions (H1-H3, H6, H7, H9, H10 from the 12-11 run): **Right 8,
+  Partly 4, Wrong 3 (H4, H5, H14)**. H8 moved from wrong to right or partly. The H4/H5 answers came from the c82e504
+  tools, before 0ee78dd (wrong category corrected; several items; statuses) and 69941a4; they are not re-measured.
 - Day total ~7,200 of the Worker's 8,000. The leader should reload the extension in Chrome (Claude in Chrome cannot
   open chrome://extensions). Next: the leader judges the 8; then a core run to measure 69941a4; then the decision on
   v3 as default, and on "closest" (top few vs full sorted table).
