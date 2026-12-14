@@ -6,7 +6,8 @@ tool descriptions now say what each returns and where its job ends (76d4abe); an
 with the placed tables and the words by explicit criteria, and a "fix" goes back once. First live test
 (`20261214-142832`): "closest" (failing 3/3 before) PASSED, the check caught the full table and the model narrowed
 it to S8 and S3; it cost 354 neurons vs ~130 (an extra check call plus the redo). **Next: a core run to measure
-both** (expect ~6,000-7,500 neurons with the check; needs a fresh day's allowance); turn the check off with
+both** (expect ~6,000-7,500 neurons with the check; needs a fresh day's allowance; **the leader said yes on 12-14 to
+running it the next day**: check the allowance first, cap with AI_BUDGET_OK, compare with 11/15 from `20261214-135402`); turn the check off with
 `ANSWER_REVIEW = ""` if it does not pay for its cost.
 
 **Decided 2026-12-14 by the leader: v3 is the default agent** in the extension (storage.js: v2 only when explicitly
