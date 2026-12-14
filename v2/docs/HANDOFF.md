@@ -1,6 +1,15 @@
-# ScouterBot v2: session handoff (updated 2026-12-12)
+# ScouterBot v2: session handoff (updated 2026-12-14)
 
-**Start here (2026-12-12, autonomous day; the leader was away and asked Claude to apply fixes it could reasonably
+**Start here (2026-12-14):** held-out H4 and H5 now judged **right** by the leader (run `20261214-133916`, 343 neurons)
+after b84e9db (deployed, Worker 27fef962): requirement_status shows recorded requirements when an item has no official
+list (33 awards, 32 badges, 14 ranks were silently empty); a name that is a rank requirement is found as one; new
+eagle_progress tool (13 Eagle-required slots, each choice once). **Held-out, latest verdict for all 15: Right 10,
+Partly 4, Wrong 1 (H14).** Core not re-measured since b84e9db and 69941a4 (last: 9/15 right every time, run
+`20261212-141141`). Open: H14's cause (needs the leader's yes to read its lookups); a core run to check for
+regressions (~5,000 neurons); the leader's decision on "closest" and on v3 as default; the leader reloads the
+extension in Chrome.
+
+**Earlier start-here (2026-12-12, autonomous day; the leader was away and asked Claude to apply fixes it could reasonably
 believe correct, within the day's 8,000-neuron Worker budget):**
 - Held-out re-run `20261212-140728` (H4, H5, H8, H11-H14 answered; H15 skipped at the 2,000 cap; 1,823 neurons, run
   on the c82e504 tools). **For the leader to judge:** `C:\Users\ranma\Downloads\ScouterBot-holdout-review-20261212-140728.html`.
