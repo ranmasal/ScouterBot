@@ -1,11 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getConfig, setAgentVersion } from '../src/storage.js';
+import { getConfig, setBackendUrl, setExtraNames, setAgentVersion } from '../src/storage.js';
 
-const fakeChrome = (stored = {}) => {
-  const data = { installId: 'install-1', ...stored };
-  return { data, storage: { local: { get: async () => ({ ...data }), set: async (x) => Object.assign(data, x) } } };
-};
+function fakeChrome(stored = {}) {
+  const data = { ...stored };
+  return { data, storage: { local: { get: async (k) => Object.fromEntries(k.filter((x) => x in data).map((x) => [x, data[x]])), set: async (o) => Object.assign(data, o) } } };
+}
+test('installId generated once, persisted locally; no secrets stored', async () => {
+  const c = fakeChrome();
+  const a = await getConfig(c), b = await getConfig(c);
+  assert.match(a.installId, /^[0-9a-f-]{36}$/); assert.equal(a.installId, b.installId);
+  await setBackendUrl('https://x.workers.dev', c); await setExtraNames(['A B', '', 'C D'], c);
+  assert.deepEqual(Object.keys(c.data).sort(), ['backendUrl', 'extraNames', 'installId']);
+  assert.deepEqual((await getConfig(c)).extraNames, ['A B', 'C D']);
+});
 
 test('agent v3 is the default; v2 only when the leader chose it (2026-12-14)', async () => {
   assert.equal((await getConfig(fakeChrome())).agentVersion, 'v3', 'nothing stored: v3');
