@@ -1,5 +1,9 @@
 # ScouterBot v2: session handoff (updated 2026-12-14)
 
+**Decided 2026-12-14 by the leader: v3 is the default agent** in the extension (storage.js: v2 only when explicitly
+chosen; Settings switch "Use the new agent (v3, the default)"). The eval's `--agent` still defaults to v2 for
+comparison runs. The leader reloads the extension to get it.
+
 **Start here (2026-12-14):** held-out H4 and H5 now judged **right** by the leader (run `20261214-133916`, 343 neurons)
 after b84e9db (deployed, Worker 27fef962): requirement_status shows recorded requirements when an item has no official
 list (33 awards, 32 badges, 14 ranks were silently empty); a name that is a rank requirement is found as one; new
