@@ -1,5 +1,14 @@
 # ScouterBot v2: session handoff (updated 2026-12-14)
 
+**2026-12-15: core run with the new tool descriptions AND the answer check, `20261215-164221`: WORSE** than 12-14:
+27/38 graded (71%), right every time 8/15 (12-14: 83%, 11/15), 6,884 neurons (181 per answer vs 145), 7 skipped.
+Evidence from the trajectories: the check sent back 8 answers, 5 of which then passed, but some of its claims were
+false (it said S1 and S22 are Life Scouts; S1 is Star), pushing the model off right answers; and it is meant to run
+once per answer but the Worker is stateless per round trip, so `nudged` forgets it and it fired up to 3 times on one
+question (same flaw for the older checks). Policy 0/4 (3/4 on 12-14): eagle_bor went to rank_progress, whose new
+description mentions boards of review, instead of search_official_guides; texting's search found only merit badge
+text. Two changes were measured together, so their effects are not separated yet. Leader to decide: check off.
+
 **Later 2026-12-14 (from Anthropic's context-engineering article and a Claude Code guide, read with the leader):**
 tool descriptions now say what each returns and where its job ends (76d4abe); an independent answer check
 (b8b57bf, `ANSWER_REVIEW = "on"` in wrangler.toml, Worker d20c9a28): a fresh tool-free call compares the question
