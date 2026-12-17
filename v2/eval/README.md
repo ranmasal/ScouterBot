@@ -9,6 +9,7 @@ by the live agent through the same loop as the side panel (`../extension/src/age
 node run-unit.mjs <export.csv> --truth        # expected answers (no AI)
 node run-unit.mjs <export.csv> --selftest     # graders: ideal answers pass, wrong answers fail (no AI)
 node run-unit.mjs <export.csv> --estimate     # expected neurons for a run (no AI)
+node run-unit.mjs <export.csv> --reports scouts.csv,activity.csv --check|...   # also load other Scoutbook reports
 node run-unit.mjs --history                   # past runs
 node run-unit.mjs <export.csv> --regrade <run id>   # re-score saved answers after the leader corrects a truth (no AI)
 node run-unit.mjs <export.csv> --tools-check  # agent v3's tools answer every unit question exactly (no AI)

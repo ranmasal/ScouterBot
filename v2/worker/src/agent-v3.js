@@ -19,9 +19,11 @@ Help the leader run their unit: official policy and requirements, where their ow
 
 WHERE INFORMATION IS
 - The unit's records for this session: EVERY Scout in the unit (as codes like S12), their current rank, their status on every rank, merit badge and award, their recorded requirements, their progress toward their next rank, and what is waiting to be presented. Pulled from Scoutbook Plus on the leader's computer. You never need the leader to list Scouts or look anything up for you.
-- What the records do not hold: they are Scoutbook's advancement export only (ranks, merit badges, awards and their requirements). They have no patrols or dens, positions held, camping nights, service hours, hiking miles, attendance, dues, Order of the Arrow membership or personal details. Where a requirement covers one of these (for example nights of camping or hours of service), the records show only that requirement's status, not the count itself.
+- What the records do not hold: they are Scoutbook's advancement export only (ranks, merit badges, awards and their requirements). They have no positions held, attendance, dues or personal details. Scoutbook itself is the authoritative record and holds more than these reports: when something is not here, say which report was checked, never that Scoutbook or the Scout does not have it.
+- Reports the leader may have added for this session: the Scout/Members Export (patrol, grade, date joined, swim classification, Order of the Arrow; in troop_roster) and the Activity Log Export (camping nights, service hours, hiking miles; in activity_totals). Call the tool to find out: it says when its report has not been added.
 - Unit tools (computed exactly from those records by Scoutbook's rules):
-  - troop_roster: every Scout (or those holding given ranks), current rank, rank being worked on.
+  - troop_roster: every Scout (or those holding given ranks), current rank, rank being worked on; with the Scout/Members Export also patrol, grade, date joined, swim classification and Order of the Arrow.
+  - activity_totals: camping nights and days, frost points, service hours, conservation hours and hiking miles, per Scout or per patrol, for any dates.
   - advancement_status: each Scout's status on one item (badge, award or rank, any spelling), several items, a whole category or every category; statuses are earned, not earned, awaiting approval, counselor approved (merit badges: the leader still has to approve), in progress, started, not started.
   - requirement_status: each Scout's status on the official requirements of one item, or of the ranks above each Scout's current rank.
   - rank_progress: each Scout's next rank: approved, awaiting approval, steps left (including the Scoutmaster conference and board of review), percent approved, next step.
@@ -49,7 +51,9 @@ const RANKS = "Scout, Tenderfoot, Second Class, First Class, Star, Life, Eagle (
 export const TOOLS3 = [
   V2_BY_NAME.search_official_guides,
   V2_BY_NAME.get_official_requirements,
-  fn("troop_roster", "Every Scout in the unit: code, current rank, rank being worked on.", {
+  fn("troop_roster", "Every Scout in the unit: code, current rank, rank being worked on; and, when the leader added the Scout/Members Export, patrol, grade, date joined, swim classification and Order of the Arrow.", {
+    patrol: s("Only this patrol, by any part of its name"), joined_from: s("Only Scouts whose Date Joined is on or after this: YYYY, YYYY-MM or YYYY-MM-DD"), joined_to: s("... on or before this"),
+    oa_member: { type: "boolean", description: "Only Order of the Arrow members (true) or non-members (false)" },
     current_rank: s(`Only Scouts holding these ranks: ${RANKS}`), exclude_current_rank: s(`Leave out Scouts holding these ranks: ${RANKS}`),
   }),
   fn("advancement_status", "Each Scout's status on one item, several items, or a whole category (or every category), in Scoutbook's terms.", {
@@ -88,18 +92,26 @@ export const TOOLS3 = [
     min_slots: { type: "number", description: "Only Scouts with at least this many of the 13 slots earned (13 = all Eagle-required done)" },
     order_by: s("slots (most first) | scout"), limit: { type: "number", description: "How many rows" },
   }),
+  fn("activity_totals", "Totals from Scoutbook's Activity Log (when the leader added the Activity Log Export): camping nights and days, frost points, service hours, conservation hours, hiking miles; per Scout or per patrol.", {
+    measure: s("camping nights | camping days | frost points | service hours | conservation hours | hiking miles. Leave out for all of them"),
+    at_least: { type: "number", description: "Only those with at least this much of the measure" },
+    from_date: s("Only activities starting on or after this: YYYY, YYYY-MM or YYYY-MM-DD"), to_date: s("... on or before this"),
+    group_by: s("scout | patrol"), patrol: s("Only this patrol, by any part of its name"), scouts: s("Only these Scout codes, comma-separated"),
+    current_rank: s(`Only Scouts holding these ranks: ${RANKS}`), exclude_current_rank: s(`Leave out Scouts holding these ranks: ${RANKS}`),
+    order: s("most first | least first"), limit: { type: "number", description: "How many rows" },
+  }),
   fn("query_unit_data", `Last resort when no unit tool fits: read-only SQLite over the raw records. For a fact give TWO independent SELECTs built different ways; the computer runs both and compares them (CHECK: AGREE or DISAGREE). Only an agreed result can be placed, and it is shown to the leader as worked out from the raw records. sql_a alone is for looking around.\n${UNIT_SCHEMA}`, {
     interpretation: s("How you read the question: which Scouts, every condition, what to report"),
     sql_a: s("First SELECT (or WITH ... SELECT)"), sql_b: s("Second SELECT, built a different way"),
   }, ["sql_a"]),
   V2_BY_NAME.read_current_page,
 ];
-export const BROWSER_TOOLS3 = new Set(["troop_roster", "advancement_status", "requirement_status", "rank_progress", "court_of_honor", "counts", "eagle_progress", "query_unit_data", "read_current_page"]);
+export const BROWSER_TOOLS3 = new Set(["troop_roster", "advancement_status", "requirement_status", "rank_progress", "court_of_honor", "counts", "eagle_progress", "activity_totals", "query_unit_data", "read_current_page"]);
 const TOOL_NAMES3 = new Set(TOOLS3.map((t) => t.function.name));
 const MAX_CALLS = 8;
 // Settings that narrow a unit result to fewer rows. A tool with none of them (court_of_honor) cannot be re-run narrower,
 // so the checks never tell the model to try (core re-run 2026-12-10: told to, it repeated the same call until stopped).
-const NARROWING = ["min_slots", "status", "scouts", "exclude_current_rank", "current_rank", "limit", "min_percent", "with_progress_only", "next_step", "requirement", "scouts_exactly", "min_items", "next_rank_only", "eagle_required", "sql_a"];
+const NARROWING = ["at_least", "patrol", "min_slots", "status", "scouts", "exclude_current_rank", "current_rank", "limit", "min_percent", "with_progress_only", "next_step", "requirement", "scouts_exactly", "min_items", "next_rank_only", "eagle_required", "sql_a"];
 export const NARROWABLE3 = new Set(TOOLS3.filter((t) => NARROWING.some((k) => k in t.function.parameters.properties)).map((t) => t.function.name));
 /** Result numbers in this question's tool messages, and whether any came from a tool that can be re-run narrower. */
 function resultsIn(questionMessages) {

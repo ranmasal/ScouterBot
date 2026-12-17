@@ -1,9 +1,10 @@
 import { chat, health, feedback, interpret, troop, agent, normalizeBackendUrl, ApiError } from './api.js';
 import { buildDigest, maskForTroop, restoreCodes, itemRecords } from './advancement/digest.js';
 import { createLibrary } from './library/db.js';
+import { REPORTS, reportKind } from './library/reports.js';
 import { runAgentLoop, unitLibraryTool, describeRound, AGENT_ROUNDS, unitTools3 } from './agent-loop.js';
 
-const V3_UNIT_TOOLS = new Set(['troop_roster', 'advancement_status', 'requirement_status', 'rank_progress', 'court_of_honor', 'counts', 'eagle_progress', 'query_unit_data']);
+const V3_UNIT_TOOLS = new Set(['troop_roster', 'advancement_status', 'requirement_status', 'rank_progress', 'court_of_honor', 'counts', 'eagle_progress', 'activity_totals', 'query_unit_data']);
 import { runPlan } from './advancement/engine.js';
 import { maskForInterpret, restorePlan } from './advancement/mask.js';
 import { renderPreview } from './preview.js';
@@ -279,6 +280,32 @@ function describeError(e) {
 // New chat, a new export, LIB_IDLE_MS without use, or closing the side panel. Nothing is written to disk.
 const LIB_IDLE_MS = 30 * 60 * 1000;
 let libTimer = null;
+// Other Scoutbook reports the leader added (Settings). In memory only, until the panel closes.
+const reports = new Map(); // kind -> { csv, file, date, result }
+function useReport(kind) {
+  const r = reports.get(kind);
+  try { r.result = state.lib.loadReport(kind, r.csv, r.date); } catch { r.result = { used: 0, others: 0, problems: ['this file could not be read'] }; }
+  showReports();
+}
+function showReports(extra = []) {
+  const line = (t) => { const li = document.createElement('li'); li.textContent = t; return li; };
+  const what = { members: 'Scouts', activities: 'activity entries', in_progress: 'merit badges in progress' };
+  $('reports-list').replaceChildren(...[...reports].map(([kind, r]) => line(`${REPORTS[kind].label}, file of ${r.date.toLocaleDateString()}: ${r.result
+    ? `${r.result.used} ${what[kind]} read${r.result.others ? `; ${r.result.others} people in it are not on your Scout roster (adults or former Scouts) and were not read` : ''}${r.result.problems.length ? `. Check: ${r.result.problems.join('; ')}` : ''}.`
+    : 'ready; it is read with your next question about the unit.'}`)), ...extra.map(line));
+}
+async function addReports(files) {
+  const extra = [];
+  for (const f of files) {
+    const csv = await f.text();
+    const kind = reportKind(csv);
+    if (kind === 'advancements') { extra.push(`${f.name}: not needed, ScouterBot gets the Advancements Export from Scoutbook Plus itself.`); continue; }
+    if (!kind) { extra.push(`${f.name}: not one of the reports ScouterBot can read yet, so it was not used.`); continue; }
+    reports.set(kind, { csv, file: f.name, date: new Date(f.lastModified), result: null });
+    if (state.lib) useReport(kind);
+  }
+  showReports(extra);
+}
 async function unitLibrary(text) {
   if (!(await askTroopConsent())) return null;
   setBusy(true, state.adv && Date.now() - state.adv.pulledAt.getTime() < ADV_TTL_MS ? 'Reading your unit’s records…' : 'Getting your unit’s advancement from Scoutbook Plus…');
@@ -287,6 +314,7 @@ async function unitLibrary(text) {
     const SQL = await globalThis.initSqlJs({ locateFile: (f) => chrome.runtime.getURL('vendor/sqljs/' + f) });
     state.lib = createLibrary(SQL);
     state.lib.loadAdvancements(adv.csv, adv.pulledAt);
+    for (const kind of reports.keys()) useReport(kind); // the reports the leader added join on this export's Scouts
   }
   clearTimeout(libTimer);
   libTimer = setTimeout(() => { if (state.lib) { state.lib.close(); state.lib = null; } }, LIB_IDLE_MS);
@@ -505,6 +533,7 @@ async function init() {
     showNotice('Names saved. The alias session was reset and the chat history cleared.');
   });
   $('btn-settings').addEventListener('click', () => { $('set-url').value = state.cfg.backendUrl; $('set-names').value = state.cfg.extraNames.join('\n'); $('set-agent-v3').checked = state.cfg.agentVersion === 'v3'; setMsg($('set-msg'), ''); show('settings'); });
+  $('set-reports').addEventListener('change', async (ev) => { const files = [...ev.target.files]; ev.target.value = ''; await addReports(files); });
   $('set-agent-v3').addEventListener('change', async (ev) => {
     state.cfg.agentVersion = ev.target.checked ? 'v3' : 'v2';
     await setAgentVersion(state.cfg.agentVersion);

@@ -13,11 +13,15 @@
   that holds Service Stars to be answered.
 - **Leader's corrections:** Scoutbook is the authoritative record and tracks every award. Never say "not tracked in
   Scoutbook" or that a Scout is "missing" an award: name the report checked; without it a Scout has "not earned" it.
-- **NEXT BUILD (free, files are in Downloads):** load the Scouts export (patrol, date joined, OA, swim), the Merit Badge In-Progress Report (4 started badges the
-  export cannot show) and the Activity
-  Log (nights, hours, miles) into the session library as the second and third source: layouts, checks and traps in
-  `docs/SCOUTBOOK-REPORTS.md`. Then tools for them, the pull step for each Quick Export, and the instructions' "what the
-  records do not hold" list (it still says no patrols, nights, hours, OA). Not deployed yet: 4aad389 ("Let me check" fix).
+- **BUILT, NOT DEPLOYED, not measured live, not tried in Chrome (2026-12-17 evening):** three more Scoutbook reports as
+  sources: Scout/Members Export, Activity Log Export, Merit Badge In-Progress (`extension/src/library/reports.js`,
+  `loadReport` in db.js). Added by the leader in Settings > "Scoutbook reports" (files, in memory only). Tools: troop_roster
+  gains patrol, grade, date joined, swim, Order of the Arrow; new activity_totals (nights, days, hours, miles; per Scout or patrol;
+  dates). In-Progress turns 4 wrongly "not started" badges into started. Checked on the real files: all 70 totals Scoutbook
+  prints for the unit's Scouts match. The tables are not in the raw-SQL schema on purpose (tools only).
+  **Next:** (1) leader's yes to deploy (also carries 4aad389, the "Let me check" fix) and to a small live test with
+  `--reports`; (2) leader reloads the extension and tries the button; (3) fetch these reports automatically: first check in Chrome
+  that their Export buttons go through window.open like the Advancements one; In-Progress needs the 5 steps; (4) OA Eligibility.
 - **Biggest gap: ScouterBot pulls ONE Scoutbook report** (Advancements Export). Proposed next, awaiting the leader's
   yes: the IAR as second source (already in Downloads; holds leadership positions), then camping / service / hiking
   logs and the roster. Open question to the leader: where Scoutbook Plus shows Service Stars.

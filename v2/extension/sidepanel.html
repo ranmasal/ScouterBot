@@ -82,6 +82,13 @@
       <p class="fine">Names are guessed automatically from page tables and text (this is a heuristic and can miss some). Add anyone else here (nicknames, names that appear only in text). Stored only on this computer.</p>
       <button type="submit">Save names</button>
     </form>
+    <form id="form-reports">
+      <label for="set-reports">Scoutbook reports</label>
+      <p class="fine">ScouterBot gets the Advancements Export by itself. Add others here: in Scoutbook Plus &gt; Reports, download the <b>Scout/Members Export</b> (patrol, grade, date joined, swim, Order of the Arrow), the <b>Activity Log Export</b> (camping nights, service hours, hiking miles) or the <b>Merit Badge In-Progress Report</b> as CSV, then choose the files.</p>
+      <input id="set-reports" type="file" accept=".csv,text/csv" multiple>
+      <ul id="reports-list" class="fine" role="status"></ul>
+      <p class="fine">Read on this computer and kept in memory until you close this panel. Names become codes before anything is sent. Activity names, locations, notes, counselor names and adults are not read.</p>
+    </form>
     <form id="form-agent">
       <label><input id="set-agent-v3" type="checkbox"> Use the new agent (v3, the default)</label>
       <p class="fine">Answers about your unit come from purpose-built lookups, shown as tables drawn from your records. Off = the older agent (v2). Same privacy either way.</p>

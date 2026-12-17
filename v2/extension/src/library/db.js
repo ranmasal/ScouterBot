@@ -8,6 +8,7 @@ import { RANK_REQS } from '../advancement/rank-reqs.js';
 import { AWARD_PROGRAMS } from './award-programs.js';
 import { MERIT_BADGES, AWARDS } from './catalog.js';
 import { ITEM_REQS } from './item-reqs.js';
+import { parseMembers, parseActivities, parseInProgress } from './reports.js';
 
 const CUB_RANKS = ['Lion Rank', 'Tiger Rank', 'Bobcat Rank', 'Wolf Rank', 'Bear Rank', 'Webelos Rank', 'Arrow of Light Rank'];
 const CUB_WORDS = /\bcub scout|webelos|arrow of light|bobcat|whittling chip|\blion\b|\btiger\b|\((?:wolf|bear|lion|tiger)\)|- (?:wolf|bear|lion|tiger|webelos)\b|grades [1-5]-[1-5]|supernova|\bnova\b/i;
@@ -239,7 +240,10 @@ export function createLibrary(SQL) {
           CREATE TABLE item_progress (scout TEXT, category TEXT, item TEXT, program TEXT, eagle_required INT, mb_category TEXT, status TEXT, requirements_approved INT, requirements_completed INT, last_activity TEXT);
           CREATE TABLE requirement_progress (scout TEXT, category TEXT, item TEXT, version TEXT, requirement TEXT, option_group TEXT, options_needed INT, description TEXT, status TEXT);
           CREATE TABLE rank_readiness (scout TEXT, current_rank TEXT, rank TEXT, rank_order INT, is_next_rank INT, requirements INT, approved INT, completed INT, not_recorded INT, open_before_final INT, conference TEXT, board TEXT, next_step TEXT, pct_approved INT, pct_approved_or_completed INT);
-          CREATE TABLE rank_progress (scout TEXT, rank TEXT, rank_order INT, version TEXT, requirement TEXT, description TEXT, final_step INT, status TEXT);`);
+          CREATE TABLE rank_progress (scout TEXT, rank TEXT, rank_order INT, version TEXT, requirement TEXT, description TEXT, final_step INT, status TEXT);
+          CREATE TABLE members (scout TEXT, patrol TEXT, grade TEXT, date_joined TEXT, swim TEXT, swim_date TEXT, oa_member INT, oa_active INT, oa_election TEXT, oa_ordeal TEXT, oa_brotherhood TEXT, oa_vigil TEXT);
+          CREATE TABLE activities (scout TEXT, log TEXT, start_date TEXT, end_date TEXT, hours REAL, nights REAL, days REAL, frost_points REAL, miles REAL, repeated INT);`);
+  let codeById = new Map(); // BSA Member ID -> code, from the Advancements Export; the other reports join on it
   const loaded = new Map(); // report -> { at: Date, rows }
   const insert = (table, rows, n) => {
     const st = db.prepare(`INSERT INTO ${table} VALUES (${Array(n).fill('?').join(',')})`);
@@ -249,10 +253,44 @@ export function createLibrary(SQL) {
     loaded,
     loadAdvancements(csvText, pulledAt = new Date()) {
       const t = advancementTables(csvText);
-      db.run('DELETE FROM scouts; DELETE FROM earned; DELETE FROM requirements; DELETE FROM rank_progress; DELETE FROM item_progress; DELETE FROM rank_readiness; DELETE FROM requirement_progress;');
+      db.run('DELETE FROM scouts; DELETE FROM earned; DELETE FROM requirements; DELETE FROM rank_progress; DELETE FROM item_progress; DELETE FROM rank_readiness; DELETE FROM requirement_progress; DELETE FROM members; DELETE FROM activities;');
+      loaded.clear(); // codes may change with a new export, so the other reports are added again after it
+      codeById = new Map([...t.codeOf].map(([s, c]) => [String(s.id), c]));
       insert('scouts', t.scouts, 3); insert('earned', t.earned, 11); insert('requirements', t.reqs, 11); insert('item_progress', t.items, 10); insert('rank_progress', t.progress, 8); insert('rank_readiness', t.readiness, 15); insert('requirement_progress', t.itemProgress, 9);
       loaded.set('advancements', { at: pulledAt, rows: t.earned.length + t.reqs.length });
       return t;
+    },
+    /** Another Scoutbook report (reports.js), after loadAdvancements. Returns counts for the leader: what was used, what
+     *  could not be. People who are not Scouts of this unit (adults, former Scouts) are counted, not loaded. */
+    loadReport(kind, csvText, at = new Date()) {
+      if (!codeById.size) throw new Error('load the Advancements Export first');
+      const others = new Set();
+      const code = (id) => { const c = codeById.get(id); if (!c) others.add(id); return c; };
+      let used = 0; const problems = [];
+      if (kind === 'members') {
+        const rows = [...parseMembers(csvText)].map(([id, m]) => [code(id), m.patrol || null, m.grade || null, m.date_joined, m.swim || null, m.swim_date, m.oa_member, m.oa_active, m.oa_election, m.oa_ordeal, m.oa_brotherhood, m.oa_vigil]).filter((r) => r[0]);
+        db.run('DELETE FROM members'); insert('members', rows, 12); used = rows.length;
+        if (rows.length < codeById.size) problems.push(`${codeById.size - rows.length} Scout(s) of the Advancements Export are not in this file`);
+      } else if (kind === 'activities') {
+        const { rows: all, otherLogs } = parseActivities(csvText);
+        const rows = all.map((a) => [code(a.id), a.log, a.start, a.end, a.hours, a.nights, a.days, a.frost, a.miles, a.repeat]).filter((r) => r[0]);
+        db.run('DELETE FROM activities'); insert('activities', rows, 10); used = rows.length;
+        if (otherLogs.length) problems.push(`log types not read: ${otherLogs.join(', ')}`);
+      } else if (kind === 'in_progress') {
+        const { rows, unknown } = parseInProgress(csvText);
+        // Scoutbook calls a badge Started once a counselor, a leader signature or a comment is on it; the Advancements
+        // Export shows only completed requirements, so those badges looked "not started".
+        const names = new Map(this.select("SELECT DISTINCT item FROM item_progress WHERE category = 'merit_badge'").rows.map(([i]) => [itemKey(i), i]));
+        for (const r of rows) {
+          const c = code(r.id), item = names.get(itemKey(r.item));
+          if (!c) continue;
+          if (!item) { problems.push(`badge not matched: ${r.item}`); continue; }
+          db.run("UPDATE item_progress SET status = 'started' WHERE scout = ? AND category = 'merit_badge' AND item = ? AND status = 'not started'", [c, item]); used++;
+        }
+        for (const u of unknown) problems.push(`badge not matched: ${u}`);
+      } else throw new Error(`unknown report: ${kind}`);
+      loaded.set(kind, { at, rows: used });
+      return { kind, used, others: others.size, problems };
     },
     /** Read-only query -> text table for the agent (codes only). */
     query(sql, { maxRows = MAX_ROWS, maxChars = 12000 } = {}) {

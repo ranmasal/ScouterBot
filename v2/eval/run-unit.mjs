@@ -21,7 +21,7 @@ import { grade, selfTest, summarize } from './unit-grade.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const flagValues = new Set(['--only', '--worker', '--origin', '--reps', '--questions', '--resume', '--regrade', '--agent', '--holdout'].map((k) => opt(k)).filter(Boolean));
+const flagValues = new Set(['--only', '--worker', '--origin', '--reps', '--questions', '--resume', '--regrade', '--agent', '--holdout', '--reports'].map((k) => opt(k)).filter(Boolean));
 const csvPath = args.find((a) => !a.startsWith('--') && !flagValues.has(a));
 const here = (p) => new URL(p, import.meta.url);
 const HISTORY = here('./runs.jsonl');
@@ -57,6 +57,11 @@ const agentVersion = opt('--agent') === 'v3' ? 'v3' : 'v2';
 const csv = readFileSync(csvPath, 'utf8');
 const lib = createLibrary(SQL);
 const t = lib.loadAdvancements(csv);
+// --reports a.csv,b.csv: the other Scoutbook reports, as the leader adds them in Settings (no names printed).
+if (opt('--reports')) {
+  const { reportKind } = await import('../extension/src/library/reports.js');
+  for (const f of opt('--reports').split(',')) { const text = readFileSync(f, 'utf8'), kind = reportKind(text); console.log(basename(f), '->', kind ? JSON.stringify(lib.loadReport(kind, text)) : 'not a report ScouterBot reads'); }
+}
 const rows = (sql) => { const out = lib.query(sql, { maxRows: 100000, maxChars: 10_000_000 }); const lines = out.split('\n').filter((l) => l && !/^\(/.test(l)); return /row\(s\)$/.test(lines[0] || '') ? lines.slice(2).map((l) => l.split('\t')) : []; };
 const allScouts = rows('SELECT scout FROM scouts ORDER BY scout').map((r) => r[0]);
 const exportInfo = { file: basename(csvPath), sha: createHash('sha256').update(csv).digest('hex').slice(0, 12) };
