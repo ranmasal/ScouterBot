@@ -1,0 +1,34 @@
+{
+ "split": "reports",
+ "about": "Questions that need the reports beyond the Advancements Export (run with --questions unit-questions-reports.json --reports ...). Written by Claude, not the leader; truth is plain SQL over the loaded reports, separate from the tools' code.",
+ "questions": [
+  {
+   "id": "nights20",
+   "category": "activity",
+   "q": "Who has at least 20 nights of camping?",
+   "check": "scouts",
+   "truth": "SELECT scout FROM activities WHERE log = 'camping' GROUP BY scout HAVING SUM(nights) >= 20"
+  },
+  {
+   "id": "service_2026_none",
+   "category": "activity",
+   "q": "Which Scouts have no service hours logged in 2026?",
+   "check": "scouts",
+   "truth": "SELECT scout FROM scouts WHERE scout NOT IN (SELECT scout FROM activities WHERE log = 'service' AND hours > 0 AND start_date LIKE '2026%')"
+  },
+  {
+   "id": "oa_members",
+   "category": "roster",
+   "q": "Who is in the Order of the Arrow?",
+   "check": "scouts",
+   "truth": "SELECT scout FROM members WHERE oa_member = 1"
+  },
+  {
+   "id": "no_patrol_date",
+   "category": "roster",
+   "q": "Which Scouts are missing a join date in Scoutbook?",
+   "check": "scouts",
+   "truth": "SELECT scout FROM members WHERE date_joined IS NULL"
+  }
+ ]
+}
