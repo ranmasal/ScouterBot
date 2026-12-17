@@ -153,6 +153,15 @@ export async function reviewAnswer(deps, question, tables, reply) {
   } catch { return null; } // a failed check never blocks the answer
 }
 
+/** A reply whose last sentence says what it will look up next ("Let me check what's available.") has not answered.
+ *  Checked against 315 saved replies (2026-12-17): it flags 9, none of them a right answer. */
+export function endsByAnnouncing(reply) {
+  const parts = String(reply).trim().split(/(?<=[.!?:])\s+|\n+/).filter(Boolean);
+  const last = parts[parts.length - 1] || "";
+  return !/\?\s*$/.test(last) // "Let me know if you want me to check ..." is an offer, not an announcement
+    && /\b(?:let me(?! know)|I['’]ll|I will|I need to|I should|going to)\b[^.!?\n]{0,40}\b(?:check|look|search|find|get|pull|review|see|query|filter|verify|gather|retrieve|identify|examine|count)\b|\b(?:I['’]m|I am) (?:now )?(?:looking|checking|searching)\b/i.test(last);
+}
+
 /** Scout codes the reply names that no unit result of this question contains. */
 export function ungroundedScouts(reply, questionMessages) {
   const seen = new Set(questionMessages.filter((m) => m.role === "tool").flatMap((m) => String(m.content).match(/\bS\d{1,3}\b/g) || []));
@@ -246,8 +255,14 @@ export async function handleAgent3(deps, b, ip) {
         ? "If a result also holds rows that are not the answer (other statuses, Scouts you are not naming), call the tool again with settings that keep only the answer (status, scouts, exclude_current_rank, limit, ...) and place that new result."
         : "These results cannot be narrowed by running the tool again, so place the one that answers the question as it is.";
       // A last answer that only says what it is about to do ("I'll check ...") answers nothing: ask once more for the answer.
-      const announceOnly = /^(I['’]ll|I will|I['’]m (looking|checking|going|searching|getting)|I am (looking|checking|going|searching|getting)|Let me|First,? I|Now I)\b/i.test(out.text.trim()) && !/\[\[\s*result/i.test(out.text) && out.text.length < 400;
-      if (final && !nudged.has("finish") && announceOnly) {
+      const announceOnly = /^(I['’]ll|I will|I['’]m (looking|checking|going|searching|getting)|I am (looking|checking|going|searching|getting)|Let me|First,? I|Now I)\b/i.test(out.text.trim()) && !/\[\[\s*result/i.test(out.text) && out.text.length < 400
+        || endsByAnnouncing(out.text) && !/\[\[\s*result/i.test(out.text);
+      // Announced while lookups are still possible: have it do the lookup instead of handing the leader the announcement
+      // (held-out H14, 2026-12-17: "I need to look up the unit's records ... Let me check what's available.").
+      if (!final && announceOnly && !nudged.has("announce")) {
+        nudge("announce", `you said what you would look up but did not look it up, and the leader would see that as your answer. Call the tool now, or answer from the results you have${available}, or say plainly what you could not find and where you looked.`); continue;
+      }
+      if (final &&!nudged.has("finish") && announceOnly) {
         nudge("finish", `no more lookups are possible. Answer the question now: place the result that answers it with [[result n]]${available}, or say plainly that you could not answer it and why.`); continue;
       }
       // Still only an announcement after that: show the leader the result of the lookup the model itself made (the one
@@ -258,6 +273,9 @@ export async function handleAgent3(deps, b, ip) {
         const reply = `${out.text}\n\n(ScouterBot: the answer was not finished, so here is the result of the lookup it made, unchanged. Check that it answers your question.)\n\n[[result ${r}]]`;
         return { status: 200, body: { reply, sources: [], added, remainingToday: rl.remaining } };
       }
+      // Nothing to show either: say so, rather than pass off "Let me check ..." as an answer.
+      if (announceOnly && (final ? nudged.has("finish") : nudged.has("announce")) && !ids.length)
+        return { status: 200, body: { reply: "I could not answer this. I looked, but did not reach an answer I can show you from the records or the official guides. That is a limit on my side; it says nothing about your Scouts or what Scoutbook holds.", sources: [], added, remainingToday: rl.remaining } };
       const spare = n < MAX_CALLS - 2;
       const tools = q.filter((m) => m.role === "tool");
       const placed = [...out.text.matchAll(/\[\[\s*result\s+(\d+)\s*\]\]/gi)].map((x) => Number(x[1]));

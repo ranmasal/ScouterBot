@@ -6,7 +6,11 @@
   eagle_bor never searched the guides in any run since 12-12 (earlier passes were luck); texting's search finds only
   merit badge text, so check whether the index holds the Youth Protection / digital communication policy at all.
 - H14: the raw queries named an award absent from the Advancements Export and both "agreed" every Scout lacked it;
-  b6e61db refuses such queries. Re-run `20261217-144857` (130 neurons) awaits the leader's mark.
+  b6e61db refuses such queries. Re-run `20261217-144857` (130 neurons): **wrong, a non-answer** ("Let me check what's
+  available."); the old check only caught announcements that start the reply, on the last step. Fixed, NOT deployed
+  yet: `endsByAnnouncing` (any step) sends it back to do the lookup; if it still has nothing, the leader gets an
+  honest "I could not answer this". Replayed on 315 saved replies: flags 9, none of them right answers. H14 still needs a source
+  that holds Service Stars to be answered.
 - **Leader's corrections:** Scoutbook is the authoritative record and tracks every award. Never say "not tracked in
   Scoutbook" or that a Scout is "missing" an award: name the report checked; without it a Scout has "not earned" it.
 - **Biggest gap: ScouterBot pulls ONE Scoutbook report** (Advancements Export). Proposed next, awaiting the leader's

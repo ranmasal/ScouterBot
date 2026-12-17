@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows, NARROWABLE3 } from "../src/agent-v3.js";
+import { endsByAnnouncing, handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows, NARROWABLE3 } from "../src/agent-v3.js";
 
 const memStore = () => { const m = new Map(); return {
   getUsage: async (day, keys) => Object.fromEntries(keys.map((k) => [k, m.get(k) || 0])),
@@ -216,4 +216,20 @@ test("v3: a lookup repeated word for word twice ends the loop with a final, tool
   const r = await handleAgent3(d, body([Q, asked, result]), "ip");
   assert.equal(r.status, 200);
   assert.equal(d.seen[2].tools, undefined);
+});
+
+test("v3: a reply that only announces a lookup is never the leader's answer, at any step (held-out H14, 2026-12-17)", async () => {
+  const nonAnswer = "I need to look up the unit's records to answer this. Let me check what's available.";
+  for (const t of [nonAnswer, "I can see the Eagle requirements. Let me check more specifically for any Eagle boards that might be completed:", "I'm looking for merit badges to approve."]) assert.ok(endsByAnnouncing(t), t);
+  for (const t of ["No Scouts are ready.", "Let me know if you want me to check the other ranks.", "Shall I look up the rest?", "I checked the guides and found no rule on this."]) assert.ok(!endsByAnnouncing(t), t);
+  // Lookups still possible: sent back, and it does the lookup.
+  const d = deps([say(nonAnswer), call("advancement_status", { item: "Totin' Chip", status: "not earned" }, "c7")]);
+  const r = await handleAgent3(d, body([Q]), "ip");
+  assert.equal(r.body.toolCalls.length, 1);
+  assert.ok(r.body.added.some((m) => /said what you would look up but did not look it up/.test(m.content)));
+  // It keeps announcing with nothing in hand: an honest "could not answer", not the announcement.
+  const stuck = deps([say(nonAnswer), say(nonAnswer)]);
+  const s = await handleAgent3(stuck, body([Q]), "ip");
+  assert.match(s.body.reply, /^I could not answer this\./);
+  assert.doesNotMatch(s.body.reply, /Let me check/);
 });
