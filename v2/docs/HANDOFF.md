@@ -7,7 +7,11 @@ false (it said S1 and S22 are Life Scouts; S1 is Star), pushing the model off ri
 once per answer but the Worker is stateless per round trip, so `nudged` forgets it and it fired up to 3 times on one
 question (same flaw for the older checks). Policy 0/4 (3/4 on 12-14): eagle_bor went to rank_progress, whose new
 description mentions boards of review, instead of search_official_guides; texting's search found only merit badge
-text. Two changes were measured together, so their effects are not separated yet. Leader to decide: check off.
+text. Two changes were measured together, so their effects are not separated yet. **Undone 2026-12-17 (leader):**
+tool descriptions reverted (76d4abe) and `ANSWER_REVIEW = ""`; the live code equals the 11/15 version except for the
+switched-off check. From now on measure one change at a time. Next candidates: make every check once per question
+across round trips (the Worker forgets `nudged` between them); then, only if wanted, a checker on a different,
+stronger model (Llama 3.3 70B, ~5x the neurons), tried on a few questions first.
 
 **Later 2026-12-14 (from Anthropic's context-engineering article and a Claude Code guide, read with the leader):**
 tool descriptions now say what each returns and where its job ends (76d4abe); an independent answer check
