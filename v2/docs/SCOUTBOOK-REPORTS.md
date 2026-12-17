@@ -82,3 +82,31 @@ export; **4 have "No Requirements Complete" and are invisible there, so ScouterB
 Sports, Weather, Communication; the last is Eagle-required). Nothing contradicts the export otherwise.
 Use: mark those as started, and the counselor column. Counselors are adults: mask their names. Badge names need
 matching by shortened words to the official list.
+
+## The Reports page itself (seen in the leader's Chrome, 2026-12-17; read-only, nothing downloaded)
+
+22 reports: 17 with VIEW, 5 with EXPORT, plus a Custom Reports tab. VIEW opens a new tab on the same service the export uses:
+`reportspd.scouting.org/.../sbreports.aspx?method=ExecuteContainerAPI&container=<report>&api=ReportPresentation&OrganizationGUID=<unit>`
+with no token in the address (signed-in session). Existing `isAllowedExportUrl` already covers that host and method.
+
+| Report | container | Must choose first | Formats |
+|---|---|---|---|
+| OA Eligibility | SBOAEligibilityReport | nothing: shows data at once (election date optional) | Run, PDF, CSV |
+| Activities Summary | (address was redacted) | nothing: shows data at once (dates, unit optional) | Run, PDF, CSV |
+| Unit Roster Lite | SBLUnitRosterLiteReport | nothing: shows data at once; **address, phone, email** | Run, PDF, CSV |
+| Attendance | SBAttendanceReport | dates, patrol, event type, event | Run, PDF, CSV |
+| Troop Recognition | (redacted) | dates of completed awards, sort | Run, PDF, CSV |
+| Audit Log | SBAuditLogReport | dates, max records, patrol | Run, PDF, CSV |
+| Merit Badge In-Progress | not opened | merit badges = All, Scouts = All | Run, PDF, CSV |
+| Safeguarding Youth Training Aging; Trained Leader Status | on **my.scouting.org**, token in the address | not opened further | ? |
+| Scouts BSA History; Individual Advancement Record | did not open a tab this way | to check | ? |
+| the three "By MemberID" reports | | ask for one member first (last name or ID) | one person at a time |
+| Payment Log | not opened on purpose | | |
+
+OA Eligibility columns: Name, Date Joined Scouts BSA, Current Rank, Rank Date, eligible and total long-term / short-term camping
+nights, for Scouts and adult leaders. Scoutbook does the long-term/short-term counting itself.
+
+**New Report > Report Builder** (`SBReportBuilderDesigner` on my.scouting.org): custom reports over Ranks, Merit Badges and Awards (~510
+checkboxes), with settings such as Show % Complete, Show Dates, Show Empty Requirements, Show Comments. Its page has no
+"service star", "tenure" or "year pin". Also a Custom Roster Report (not opened).
+Notice on the page: from 2027-01-04 members lose full Scoutbook Plus access when their registration expires (no more 2-month grace).
