@@ -1,5 +1,18 @@
 # ScouterBot v2: session handoff (updated 2026-12-14)
 
+**START HERE (2026-12-17, end of day).** Today: 6,919 of 8,000 neurons.
+- Core run `20261217-144907` on b6e61db, the first complete one (45/45): **37/45 (82%), right every time 10/15**.
+  Same level as 12-14 (83%, 11/15 with 9 tries skipped). Policy is now the weakest: eagle_bor 0/3, texting 1/3.
+  eagle_bor never searched the guides in any run since 12-12 (earlier passes were luck); texting's search finds only
+  merit badge text, so check whether the index holds the Youth Protection / digital communication policy at all.
+- H14: the raw queries named an award absent from the Advancements Export and both "agreed" every Scout lacked it;
+  b6e61db refuses such queries. Re-run `20261217-144857` (130 neurons) awaits the leader's mark.
+- **Leader's corrections:** Scoutbook is the authoritative record and tracks every award. Never say "not tracked in
+  Scoutbook" or that a Scout is "missing" an award: name the report checked; without it a Scout has "not earned" it.
+- **Biggest gap: ScouterBot pulls ONE Scoutbook report** (Advancements Export). Proposed next, awaiting the leader's
+  yes: the IAR as second source (already in Downloads; holds leadership positions), then camping / service / hiking
+  logs and the roster. Open question to the leader: where Scoutbook Plus shows Service Stars.
+
 **2026-12-15: core run with the new tool descriptions AND the answer check, `20261215-164221`: WORSE** than 12-14:
 27/38 graded (71%), right every time 8/15 (12-14: 83%, 11/15), 6,884 neurons (181 per answer vs 145), 7 skipped.
 Evidence from the trajectories: the check sent back 8 answers, 5 of which then passed, but some of its claims were
