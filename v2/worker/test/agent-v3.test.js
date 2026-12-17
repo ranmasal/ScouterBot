@@ -189,6 +189,27 @@ test("v3: an independent check reviews a placed answer by explicit criteria; a '
   assert.equal(off.seen.length, 1);
 });
 
+test("v3: the independent check sends an answer back once per question, also across round trips to the browser; a new question is checked again (2026-12-17)", async () => {
+  const on = (script) => { const d = deps(script); d.cfg.answerReview = true; return d; };
+  const fix = '{"verdict": "fix", "problem": "S6 is awaiting approval."}';
+  // Request 1: answer, sent back, the model asks the browser for a narrower lookup.
+  const d1 = on([say("Not earned: [[result 1]]"), say(fix), call("advancement_status", { item: "Totin' Chip", status: "not started" }, "c9")]);
+  const r1 = await handleAgent3(d1, body([Q, asked, result]), "ip");
+  assert.equal(r1.body.toolCalls.length, 1);
+  // Request 2: the same question, with what request 1 added. A second "fix" is in the script and must not be asked for.
+  const narrower = { role: "tool", tool_call_id: "c9", name: "advancement_status", content: "RESULT 2: Totin' Chip (not started) (1 row(s))\nscout\tcurrent_rank\titem\tstatus\tlast_activity\nS2\t\tTotin' Chip\tnot started\t" };
+  const convo = [Q, asked, result, ...r1.body.added, narrower];
+  const d2 = on([say("Not started: [[result 2]]"), say(fix), say("wrong")]);
+  const r2 = await handleAgent3(d2, body(convo), "ip");
+  assert.equal(r2.body.reply, "Not started: [[result 2]]");
+  assert.equal(d2.seen.length, 1, "no second check for the same question");
+  // The next question in the same chat gets its own check.
+  const next = [...convo, { role: "assistant", content: r2.body.reply }, { role: "user", content: "And who has it?" }, { ...asked, tool_calls: [{ ...asked.tool_calls[0], id: "c10" }] }, { ...result, tool_call_id: "c10", content: result.content.replace("RESULT 1", "RESULT 3") }];
+  const d3 = on([say("Here: [[result 3]]"), say('{"verdict": "ok"}')]);
+  assert.equal((await handleAgent3(d3, body(next), "ip")).body.reply, "Here: [[result 3]]");
+  assert.equal(d3.seen.length, 2, "a new question is checked");
+});
+
 test("v3: a lookup repeated word for word twice ends the loop with a final, tool-free call", async () => {
   const args = { item: "Totin' Chip", status: "not earned" };
   const d = deps([call("advancement_status", args, "c1"), call("advancement_status", args, "c1"), say("[[result 1]]")]);

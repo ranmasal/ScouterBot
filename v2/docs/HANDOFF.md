@@ -9,8 +9,10 @@ question (same flaw for the older checks). Policy 0/4 (3/4 on 12-14): eagle_bor 
 description mentions boards of review, instead of search_official_guides; texting's search found only merit badge
 text. Two changes were measured together, so their effects are not separated yet. **Undone 2026-12-17 (leader):**
 tool descriptions reverted (76d4abe) and `ANSWER_REVIEW = ""`; the live code equals the 11/15 version except for the
-switched-off check. From now on measure one change at a time. Next candidates: make every check once per question
-across round trips (the Worker forgets `nudged` between them); then, only if wanted, a checker on a different,
+switched-off check. From now on measure one change at a time. **Fixed 2026-12-17:** the answer check now runs once per
+question across round trips (it finds its own note in the conversation); it is off, so live behavior is unchanged and
+this was not deployed. The older checks also reset per round trip, but were left alone on purpose: counted in the
+saved runs, one repeated in only 2 of 36 answers on 12-14, and both passed. Next, only if wanted: a checker on a different,
 stronger model (Llama 3.3 70B, ~5x the neurons), tried on a few questions first.
 
 **Later 2026-12-14 (from Anthropic's context-engineering article and a Claude Code guide, read with the leader):**

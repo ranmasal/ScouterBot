@@ -306,7 +306,10 @@ export async function handleAgent3(deps, b, ip) {
       // An independent check before the leader sees it: a fresh call that never saw how the answer was made compares the
       // question with the placed tables and the words, by explicit criteria (2026-12-14; Anthropic's context-engineering
       // article, the Verifier pattern). Asked once; a "fix" goes back to the model with the problem named.
-      if (cfg.answerReview && spare && placed.length && !nudged.has("review") && firstUser) {
+      // Once per question, not per request: `nudged` is empty again after every round trip to the browser, so look in the
+      // conversation itself (core run 2026-12-15: it fired up to 3 times on one question). Its own note is in there.
+      const reviewed = q.some((m) => m.role === "user" && String(m.content).startsWith("(ScouterBot check: an independent check of your answer"));
+      if (cfg.answerReview && spare && placed.length && !reviewed && firstUser) {
         const tables = q.filter((m) => m.role === "tool" && placed.some((p) => new RegExp(`^RESULT ${p}:`, "m").test(String(m.content)))).map((m) => String(m.content).slice(0, 6000));
         const problem = tables.length ? await reviewAnswer(deps, firstUser.content, tables.join("\n\n"), out.text) : null;
         if (problem) { nudge("review", `an independent check of your answer found a problem: ${problem} Fix it (call a tool with settings that keep only the answer, or place a different result). If the check is wrong, give the same answer again.`); continue; }
