@@ -13,6 +13,10 @@
   that holds Service Stars to be answered.
 - **Leader's corrections:** Scoutbook is the authoritative record and tracks every award. Never say "not tracked in
   Scoutbook" or that a Scout is "missing" an award: name the report checked; without it a Scout has "not earned" it.
+- **NEXT BUILD (free, files are in Downloads):** load the Scouts export (patrol, date joined, OA, swim) and the Activity
+  Log (nights, hours, miles) into the session library as the second and third source: layouts, checks and traps in
+  `docs/SCOUTBOOK-REPORTS.md`. Then tools for them, the pull step for each Quick Export, and the instructions' "what the
+  records do not hold" list (it still says no patrols, nights, hours, OA). Not deployed yet: 4aad389 ("Let me check" fix).
 - **Biggest gap: ScouterBot pulls ONE Scoutbook report** (Advancements Export). Proposed next, awaiting the leader's
   yes: the IAR as second source (already in Downloads; holds leadership positions), then camping / service / hiking
   logs and the roster. Open question to the leader: where Scoutbook Plus shows Service Stars.

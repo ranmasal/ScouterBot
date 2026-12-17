@@ -44,3 +44,20 @@ Answers below are from the Scoutbook User Advisory Council; the leader decides w
 Privacy: these hold birth dates, addresses, phone numbers, payments and adult training. Load only the columns a
 question needs, keep them in the browser session library, names as codes; nothing from them goes to the Worker
 unmasked, and no export goes into git.
+
+## Quick Exports: real contents (the leader's files of 2026-12-17; structure and counts only)
+
+| File name pattern | Layout | Holds |
+|---|---|---|
+| `Troop2020B_Advancement_*.csv` | 18 columns | as before; every row has a completion date, so nothing merely "started" is in it |
+| `Troop_2020_B_scouts.csv` | 21 columns, 31 rows for 26 Scouts | patrol, grade, unit, Date Joined (no date for 5 Scouts), swim classification + date, OA member/election/ordeal/brotherhood/vigil/active |
+| `Troop_2020_B_adults.csv` | 15 columns, 43 rows for 31 adults | position(s), OA dates, swim classification |
+| `Troop2020BActivityLogReport_*.csv` | title row, then header on the `Log Type` row | per person and activity: Service, Conservation Service, Camping, Hiking logs; dates, hours, nights, days, frost points, miles, unit, activity name, location, notes; 2015-2026 |
+| `Troop2020BPaymentLogReport_*.csv` | report layout | payments: NOT to be loaded unless the leader asks |
+
+Checked: BSA Member ID joins all files (26 Scouts in roster = 26 in advancement). Activity sums per person and log equal
+all 151 totals printed in the file (extra columns after Notes on a person's last row). The activity log also holds 33 people not
+on the Scout roster (adults or former Scouts, to confirm). **32 activity rows are exact repeats** and Scoutbook's own totals
+count them: show them to the leader, do not drop them silently. A Scout can have several roster rows: one row per Scout when loading.
+Still missing: Merit Badge In-Progress Report. Free-text notes and locations can hold names: do not load them.
+On the fresh Advancements Export, `--tools-check` and `--selftest` pass.
