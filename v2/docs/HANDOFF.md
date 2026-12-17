@@ -13,7 +13,8 @@
   that holds Service Stars to be answered.
 - **Leader's corrections:** Scoutbook is the authoritative record and tracks every award. Never say "not tracked in
   Scoutbook" or that a Scout is "missing" an award: name the report checked; without it a Scout has "not earned" it.
-- **NEXT BUILD (free, files are in Downloads):** load the Scouts export (patrol, date joined, OA, swim) and the Activity
+- **NEXT BUILD (free, files are in Downloads):** load the Scouts export (patrol, date joined, OA, swim), the Merit Badge In-Progress Report (4 started badges the
+  export cannot show) and the Activity
   Log (nights, hours, miles) into the session library as the second and third source: layouts, checks and traps in
   `docs/SCOUTBOOK-REPORTS.md`. Then tools for them, the pull step for each Quick Export, and the instructions' "what the
   records do not hold" list (it still says no patrols, nights, hours, OA). Not deployed yet: 4aad389 ("Let me check" fix).

@@ -59,5 +59,26 @@ Checked: BSA Member ID joins all files (26 Scouts in roster = 26 in advancement)
 all 151 totals printed in the file (extra columns after Notes on a person's last row). The activity log also holds 33 people not
 on the Scout roster (adults or former Scouts, to confirm). **32 activity rows are exact repeats** and Scoutbook's own totals
 count them: show them to the leader, do not drop them silently. A Scout can have several roster rows: one row per Scout when loading.
-Still missing: Merit Badge In-Progress Report. Free-text notes and locations can hold names: do not load them.
+Free-text notes and locations can hold names: do not load them.
 On the fresh Advancements Export, `--tools-check` and `--selftest` pass.
+
+## Reports that are not Quick Exports: how to run one (from the leader, 2026-12-17)
+
+1. Reports page: click **VIEW** to the right of the report (Quick Exports have an Export button instead).
+2. Click the pencil next to **Merit Badge**, tick **All**, click **OK**.
+3. Click the pencil next to **Scouts**, tick **All**, click **OK**.
+4. Leave **Include: All** (the default; the other choices narrow by requirement and approval state).
+5. Click **CSV** (next to Run and PDF).
+
+The leader says the other reports work this way too; each may ask for different selections. ScouterBot's pull step only
+clicks a Quick Export button today, so these need their own step: open, choose All twice, CSV.
+
+## Merit Badge In-Progress Report (`Troop2020BMBIPReport_*.csv`)
+
+Title rows, then a header on the `Member ID` row: Member ID, Scout First, Scout Last, MBC (counselor), Rank, Location,
+Merit Badge (shortened name + year, e.g. "Personal Mgmt. (2019)"), Requirements (list, or "No Requirements Complete").
+Compared with the Advancements Export of the same day: 134 in-progress badges; 130 are already visible as started in the
+export; **4 have "No Requirements Complete" and are invisible there, so ScouterBot calls them "not started"** (Railroading,
+Sports, Weather, Communication; the last is Eagle-required). Nothing contradicts the export otherwise.
+Use: mark those as started, and the counselor column. Counselors are adults: mask their names. Badge names need
+matching by shortened words to the official list.
