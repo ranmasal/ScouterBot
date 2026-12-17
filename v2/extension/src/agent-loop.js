@@ -4,11 +4,26 @@
 // No DOM, no chrome.* here: the caller supplies post() (the network call), runTool() (the browser tools) and,
 // optionally, beforeRound() (size checks that may ask the leader) and onRound() (progress display).
 import { checkedLookup } from './library/db.js';
-import { runUnitTool, placeResults } from './agent/tools.js';
+import { runUnitTool, placeResults, findItem } from './agent/tools.js';
 
 /** Agent v3: runs the purpose-built tools for one question and keeps every result whole, numbered, for the leader's
  *  tables. run() returns the text for the model, or null for tools it does not handle (e.g. read_current_page). */
 const TOOL_HINT = 'advancement_status (any item, several items or a whole category, by status: earned, completed = waiting for approval, counselor approved, started, not started), requirement_status (requirements of one item, or of ranks), rank_progress (next rank, steps left, next step), counts, court_of_honor, troop_roster.';
+
+/** Item names a raw query looks for (item = / LIKE / IN) that nothing in the records has. Two queries about such an item
+ *  always "agree" that every Scout lacks it, which is not a fact (held-out H14, 2026-12-17: an award the export does not
+ *  carry was reported as missing for the whole troop). */
+export function unknownItems(lib, ...sqls) {
+  const missing = new Set();
+  const known = (op, name) => lib.select(`SELECT 1 FROM (SELECT item FROM item_progress UNION SELECT item FROM earned UNION SELECT export_item FROM earned UNION SELECT item FROM requirements UNION SELECT export_item FROM requirements) WHERE item ${op} ? LIMIT 1`, [name]).rows.length > 0;
+  const check = (op, literal) => { const name = literal.replace(/''/g, "'"); if (!known(op, name)) missing.add(name.replace(/^%+|%+$/g, '')); };
+  for (const sql of sqls) {
+    for (const m of String(sql).matchAll(/\b(?:export_)?item\s*\)?\s*(=|LIKE)\s*(?:LOWER\s*\(\s*)?'((?:[^']|'')*)'/gi)) check(/LOWER\s*\(/i.test(m[0]) || /\)\s*(=|LIKE)/i.test(m[0]) ? 'LIKE' : m[1].toUpperCase(), m[2]);
+    for (const m of String(sql).matchAll(/\b(?:export_)?item\s+IN\s*\(\s*('(?:[^']|'')*'(?:\s*,\s*'(?:[^']|'')*')*)\s*\)/gi))
+      for (const x of m[1].matchAll(/'((?:[^']|'')*)'/g)) check('=', x[1]);
+  }
+  return [...missing];
+}
 
 export function unitTools3(lib) {
   const results = new Map();
@@ -26,6 +41,10 @@ export function unitTools3(lib) {
         const same = (x) => String(x).toLowerCase().replace(/\s+/g, ' ').replace(/;\s*$/, '').trim();
         // Held-out H8, 2026-12-12: the same query twice, three times over, then a result that did not exist was placed.
         if (same(sqlA) === same(a.sql_b)) return `${lib.query(sqlA)}\n(Looked around only: sql_b is the same query as sql_a, so nothing was checked and nothing can be placed. A check needs a second query built a different way, for example from another table or with NOT EXISTS instead of NOT IN. Most questions have a unit tool that gives a table you can place: ${TOOL_HINT})`;
+        const unknown = unknownItems(lib, sqlA, a.sql_b);
+        const meant = unknown.map((x) => [x, findItem(lib, x).matches.map(([, i]) => i)]).filter(([, m]) => m.length);
+        if (meant.length) return `Not run: the records call ${meant.map(([x, m]) => `"${x}" ${m.map((i) => `"${i}"`).join(' or ')}`).join('; ')}. Use that name, or advancement_status, which matches any spelling.`;
+        if (unknown.length) return `Not run: nothing in the records is named ${unknown.map((x) => `"${x}"`).join(' or ')}, so a query cannot show who has it or lacks it. If the name may be spelled differently, advancement_status matches any spelling. If the records do not have it, tell the leader plainly that Scoutbook's advancement export does not include it; do not report Scouts as missing it.`;
         const checked = checkedLookup(lib, { sql_a: sqlA, sql_b: a.sql_b });
         if (!/^CHECK: AGREE/.test(checked)) return `${checked}\n(No result to place: the two queries disagree. Read both, decide which reading of the question is right, and try again, or use a unit tool.)`;
         const lines = lib.query(sqlA, { maxRows: 100000, maxChars: 10_000_000 }).split('\n').filter((l) => !/^\(/.test(l));

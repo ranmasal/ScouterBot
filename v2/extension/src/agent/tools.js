@@ -41,6 +41,9 @@ const statusList = (map, v) => {
 
 /** Match the leader's spelling of an item to the names in the records (all versions share one name). */
 export function findItem(lib, name, category) {
+  // "Eagle Scout" is the rank the records call "Eagle" (same for every rank).
+  const asRank = RANKS.find((r) => String(name || '').trim().toLowerCase() === `${r.toLowerCase()} scout`);
+  if (asRank) name = asRank;
   const cat = CATEGORY[String(category || '').toLowerCase()] || null;
   const found = findIn(lib, name, cat);
   if (found.matches.length || (found.candidates && found.candidates.length) || !cat) return found;

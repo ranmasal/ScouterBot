@@ -214,3 +214,26 @@ test('v3 tools: Eagle-required slots count a choice once; recorded requirements 
   assert.match(ps, /it is a rank requirement: Scout 6b \(Personal Safety Awareness\); Star 6b/);
   assert.match(rr.run('advancement_status', { item: 'Personal Safety Awareness' }), /it is a rank requirement: Scout 6b/);
 });
+
+test('v3 tools: a raw query about an item the records do not have is refused, not "everyone lacks it" (held-out H14, 2026-12-17)', () => {
+  const names = ["Totin' Chip", 'Swimming', 'Hiking', 'Den Chief Service Award'];
+  const like = (pat) => { const p = pat.toLowerCase(), core = p.replace(/%/g, ''); return (n) => { const x = n.toLowerCase(); return p.startsWith('%') || p.endsWith('%') ? x.includes(core) : x === core; }; };
+  const lib = { select: (sql, [name]) => ({ columns: ['1'], rows: names.filter(/item LIKE \?/.test(sql) ? like(name) : (n) => n === name).map(() => [1]) }), query: () => '2 row(s)\nscout\nS1\nS2' };
+  const t = unitTools3(lib);
+  const lacks = (cond) => ({ sql_a: `SELECT s.scout FROM scouts s WHERE s.scout NOT IN (SELECT scout FROM earned WHERE ${cond})`, sql_b: `SELECT s.scout FROM scouts s WHERE NOT EXISTS (SELECT 1 FROM earned e WHERE e.scout = s.scout AND ${cond.replace(/\bitem\b/, 'e.item')})` });
+  for (const cond of ["item = 'Service Star'", "item LIKE '%Service Star%'", "item IN ('Swimming', 'Service Star')", "LOWER(item) = 'service star'"]) {
+    const out = t.run('query_unit_data', lacks(cond));
+    assert.match(out, /^Not run: nothing in the records is named "service star"/i, cond);
+    assert.doesNotMatch(out, /RESULT \d/);
+  }
+  assert.equal(t.results.size, 0, 'nothing to place');
+  for (const cond of ["item = 'Totin'' Chip'", "item LIKE '%Service%'", "item IN ('Swimming', 'Hiking')", "LOWER(item) = 'swimming'", "status = 'presented'"])
+    assert.match(t.run('query_unit_data', lacks(cond)), /^RESULT \d+:/, cond);
+});
+
+test('v3 tools: "Eagle Scout" is the rank "Eagle"; a raw query using it is told the name the records use', () => {
+  const lib = { select: (sql) => (/DISTINCT category, item/.test(sql) ? { columns: ['category', 'item'], rows: [['rank', 'Eagle'], ['rank', 'Scout']] } : /SELECT 1 FROM/.test(sql) ? { columns: ['1'], rows: [] } : { columns: ['scout'], rows: [['S12']] }), query: () => '1 row(s)\nscout\nS12' };
+  const t = unitTools3(lib);
+  assert.match(t.run('query_unit_data', { sql_a: "SELECT scout FROM earned WHERE item = 'Eagle Scout'", sql_b: "SELECT e.scout FROM earned e WHERE e.item = 'Eagle Scout'" }), /^Not run: the records call "Eagle Scout" "Eagle"\./);
+  assert.match(t.run('advancement_status', { item: 'Eagle Scout' }), /^RESULT 1: Eagle;/);
+});
