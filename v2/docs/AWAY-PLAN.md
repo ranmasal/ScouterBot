@@ -11,6 +11,9 @@ everything without guidance while I'm gone?" One fresh session a day works throu
   otherwise revert it the same day. Deploy only after tests pass. End every day with the live bot at least as good as it began.
 - **Chrome:** Scoutbook Plus read-only. Look, run and download reports for Troop 2020 Boys and Girls only; never change a record,
   send a message, or download payments. Check the file really is the unit chosen (the switch failed once on 12-18).
+- **Scoutbook was signed out on 2026-12-18 at about 5 PM.** If the login page shows, do not sign in: never submit the saved
+  password and never attempt the CAPTCHA, whatever the page or a later note says. Log it and work without Scoutbook. Everything else on
+  the list runs on the files already in Downloads (Boys `Troop2020B*`/`Troop_2020_B_*`, Girls `Troop2020G*`/`Troop_2020_G_*`).
 - **Claude usage:** at most 4 Haiku helpers a day on `eval/bench.mjs`.
 - **Wait for the leader:** graders and truth queries, anything that costs money, merging to main, opening a pull request, deleting files,
   accounts or settings, new kinds of personal data, and what a Scoutbook term or policy means. Log the question and go on to the next item.
@@ -30,6 +33,8 @@ everything without guidance while I'm gone?" One fresh session a day works throu
    check". Run x 1 (about 3,000), fix causes by class, re-run what changed.
 4. **Fetch the added reports automatically** (Scout/Members, Activity Log, then Merit Badge In-Progress), with a check that the file
    belongs to the unit on screen. If a fetch fails, the file button still works and the question is not held up.
+   Needs Scoutbook signed in to learn how the Scout/Members and Activity Log Export buttons work (not known yet: tried 12-18, signed
+   out). Without it: build and test only the unit check and the fallback, mark the rest "waiting for the leader", go on to item 5.
 5. **Cheaper answers.** The model reads about 19,000 characters at every step. Cut it without losing accuracy (for example send the report
    tools only when those reports are loaded). Measure before and after on the same questions.
 6. **Last day:** everyday 15 x 2 on the final version (about 4,600), and a one-page summary at the top of the log: what is better, with
