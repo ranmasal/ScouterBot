@@ -1,5 +1,12 @@
 # ScouterBot v2: session handoff (updated 2026-12-14)
 
+**NEXT (approved by the leader 2026-12-18 for the next day):** the free Cloudflare model on the same 16 Girls unit
+questions, 1 try each, about 2,500 neurons; check the allowance first, then:
+`AI_BUDGET_OK=3000 node eval/run-unit.mjs C:/Users/ranma/Downloads/Troop2020G_Advancement_20261218.csv --agent v3 --reps 1
+--reports C:/Users/ranma/Downloads/Troop_2020_G_scouts.csv,C:/Users/ranma/Downloads/Troop2020GActivityLogReport_20261218.csv,C:/Users/ranma/Downloads/Troop2020GMBIPReport_20261218.csv`
+(core 15, skip closest_not_life when comparing) and the same with `--questions unit-questions-reports.json`. Compare with Haiku's
+14/16 on the bench (grader e683d65: number words, Scouts named only to explain).
+
 **FREE TEST BENCH (2026-12-18, the leader's plan):** `eval/bench.mjs` lets a Claude helper (Haiku, the Anthropic model
 closest to the free one) answer the unit questions with ScouterBot's own instructions, tools and the real files; no neurons.
 First fresh-data test: Troop 2020 **Girls** (7 Scouts; files `Troop2020G_*_20261218.csv`, `Troop_2020_G_scouts.csv`, downloaded via
