@@ -75,7 +75,7 @@ test("v3: Scout facts must be placed from a result, not retyped; codes not in an
   const d = deps([say("S2 and S6 have not earned it."), say("Here they are: [[result 1]]")]);
   const r = await handleAgent3(d, body([Q, asked, result]), "ip");
   assert.match(d.seen[1].messages.at(-1).content, /with \[\[result n\]\]/);
-  assert.match(d.seen[1].messages.at(-1).content, /call the tool again with settings that keep only the answer/, 'a result holding more than the answer is re-run narrower, not placed whole');
+  assert.match(d.seen[1].messages.at(-1).content, /call the tool again with the settings that keep only the answer \(advancement_status: status, scouts, exclude_current_rank, /, 'a result holding more than the answer is re-run narrower, not placed whole');
   assert.match(r.body.reply, /\[\[result 1\]\]/);
   assert.deepEqual(ungroundedScouts("S2, S6 and S9 need it. [[result 1]]", [Q, asked, result]), ["S9"]);
   const d2 = deps([say("S9 needs it. [[result 1]]"), say("[[result 1]]")]);

@@ -114,17 +114,20 @@ const MAX_CALLS = 8;
 // Settings that narrow a unit result to fewer rows. A tool with none of them (court_of_honor) cannot be re-run narrower,
 // so the checks never tell the model to try (core re-run 2026-12-10: told to, it repeated the same call until stopped).
 const NARROWING = ["at_most", "missing", "at_least", "patrol", "min_slots", "status", "scouts", "exclude_current_rank", "current_rank", "limit", "min_percent", "with_progress_only", "next_step", "requirement", "scouts_exactly", "min_items", "next_rank_only", "eagle_required", "sql_a"];
+// The narrowing settings each tool really has, named in the checks (2026-12-18: told "status, scouts, limit, ...",
+// the model never found activity_totals' at_most and placed all 26 Scouts for "no service hours in 2026").
+const NARROWING_OF = Object.fromEntries(TOOLS3.map((t) => [t.function.name, NARROWING.filter((k) => k !== "sql_a" && k in t.function.parameters.properties)]));
 export const NARROWABLE3 = new Set(TOOLS3.filter((t) => NARROWING.some((k) => k in t.function.parameters.properties)).map((t) => t.function.name));
 /** Result numbers in this question's tool messages, and whether any came from a tool that can be re-run narrower. */
 function resultsIn(questionMessages) {
-  const ids = [];
+  const ids = [], settings = new Set();
   let narrowable = false;
   for (const m of questionMessages.filter((x) => x.role === "tool")) {
     const found = [...String(m.content).matchAll(/^RESULT (\d+):/gm)].map((x) => Number(x[1]));
-    if (found.length && NARROWABLE3.has(m.name)) narrowable = true;
+    if (found.length && NARROWABLE3.has(m.name)) { narrowable = true; if ((NARROWING_OF[m.name] || []).length) settings.add(`${m.name}: ${NARROWING_OF[m.name].join(', ')}`); }
     ids.push(...found);
   }
-  return { ids: [...new Set(ids)], narrowable };
+  return { ids: [...new Set(ids)], narrowable, settings: [...settings] };
 }
 
 const bad = (m) => ({ status: 400, body: { error: { code: "bad_request", message: m } } });
@@ -261,12 +264,13 @@ export async function handleAgent3(deps, b, ip) {
       return { status: 502, body: { error: { code: "upstream", message: "The AI model did not answer. Please try again." } } };
     }
     if (!out.calls.length) {
-      const { ids, narrowable } = resultsIn(q);
+      const { ids, narrowable, settings } = resultsIn(q);
+      const its = settings.length ? settings.join("; ") : "status, scouts, exclude_current_rank, limit, ...";
       const results = new Set(ids);
       const available = ids.length ? ` (available: ${ids.join(", ")})` : "";
       // Re-running narrower is only advice when a result came from a tool that can be narrowed.
       const narrower = narrowable
-        ? "If a result also holds rows that are not the answer (other statuses, Scouts you are not naming), call the tool again with settings that keep only the answer (status, scouts, exclude_current_rank, limit, ...) and place that new result."
+        ? `If a result also holds rows that are not the answer (other statuses, Scouts you are not naming), call the tool again with the settings that keep only the answer (${its}) and place that new result.`
         : "These results cannot be narrowed by running the tool again, so place the one that answers the question as it is.";
       // A last answer that only says what it is about to do ("I'll check ...") answers nothing: ask once more for the answer.
       const announceOnly = /^(I['’]ll|I will|I['’]m (looking|checking|going|searching|getting)|I am (looking|checking|going|searching|getting)|Let me|First,? I|Now I)\b/i.test(out.text.trim()) && !/\[\[\s*result/i.test(out.text) && out.text.length < 400
@@ -327,7 +331,7 @@ export async function handleAgent3(deps, b, ip) {
       // A table the model typed itself, with Scout codes in it: the leader's tables come from the records only.
       const typed = typedScoutRows(out.text);
       if (spare && typed.length && results.size && !nudged.has("typed")) {
-        nudge("typed", `your reply has a table you typed yourself with Scout rows (${typed.slice(0, 3).map((r) => `"${r.slice(0, 60)}"`).join("; ")}). Tables of Scouts are drawn from the records: take your table out and place [[result n]] instead (available: ${[...results].join(", ")}).${narrowable ? " If no result holds exactly the answer, call the tool again with settings that keep only the answer." : ""}`); continue;
+        nudge("typed", `your reply has a table you typed yourself with Scout rows (${typed.slice(0, 3).map((r) => `"${r.slice(0, 60)}"`).join("; ")}). Tables of Scouts are drawn from the records: take your table out and place [[result n]] instead (available: ${[...results].join(", ")}).${narrowable ? " If no result holds exactly the answer, call the tool again with the settings that keep only the answer (${its})." : ""}`); continue;
       }
       const missing = placed.filter((p) => !results.has(p));
       if (spare && missing.length && !nudged.has("missing")) { nudge("missing", `there is no result ${missing.join(", ")} for this question; use one of: ${[...results].join(", ") || "none (look it up first)"}.`); continue; }
