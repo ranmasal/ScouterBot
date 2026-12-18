@@ -1,5 +1,15 @@
 # ScouterBot v2: session handoff (updated 2026-12-14)
 
+**FREE TEST BENCH (2026-12-18, the leader's plan):** `eval/bench.mjs` lets a Claude helper (Haiku, the Anthropic model
+closest to the free one) answer the unit questions with ScouterBot's own instructions, tools and the real files; no neurons.
+First fresh-data test: Troop 2020 **Girls** (7 Scouts; files `Troop2020G_*_20261218.csv`, `Troop_2020_G_scouts.csv`, downloaded via
+Chrome), 16 unit questions, 4 Haiku helpers x 4 questions: **graded 11/16, but all 5 "fails" are right answers the grader
+cannot see**: a Scout named only to explain (comm8, smc_all_approved), a number written as a word ("Six", "Twelve": pct50,
+mb_one_scout), and "nobody" with a full table shown as background (ready_smc, debatable). closest_not_life skipped (grader
+cannot tell readings apart with 7 Scouts). About 275,000 Claude tokens for the 16. **Grader changes need the leader's yes**
+(never move a number silently). Scoutbook's unit switch did not hold once: the first exports were the Boys troop; check file
+identity when fetching. Next: the leader decides on the grader; then the free model on the same Girls questions.
+
 **START HERE (2026-12-18).** Leader stays on the free plan; testing rules now in CLAUDE.md ("Testing on the free tier").
 - Report questions (`eval/unit-questions-reports.json`, run with `--questions ... --reports ...`), 3 tries each:
   Order of the Arrow 3/3; missing join date 0/3 -> 3/3 after `missing` filter (3087a44); no service hours in 2026
