@@ -25,3 +25,6 @@ crawler/chunks-*.json
 
 # Eval run trajectories (Scout codes and replies; the summary history eval/runs.jsonl is kept)
 eval/runs/
+
+# Free test bench state (replies can hold Scout codes and results)
+eval/bench/
