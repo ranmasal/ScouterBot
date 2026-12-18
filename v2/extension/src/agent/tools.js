@@ -320,10 +320,17 @@ function roster(lib, a = {}) {
   const ex = ranksIn(a.exclude_current_rank);
   if (ex.length) { where.push(`(s.current_rank IS NULL OR s.current_rank NOT IN (${placeholders(ex.length)}))`); params.push(...ex); }
   const more = has(lib, 'members');
-  if (!more && ['patrol', 'joined_from', 'joined_to', 'oa_member'].some((k) => a[k] !== undefined && a[k] !== '')) return notAdded('Scout/Members Export');
+  if (!more && ['patrol', 'joined_from', 'joined_to', 'oa_member', 'missing'].some((k) => a[k] !== undefined && a[k] !== '')) return notAdded('Scout/Members Export');
   if (more) {
     if (a.patrol) { const p = patrolScouts(lib, a.patrol); if (p.refuse) return p; where.push(`s.scout IN (${placeholders(p.length)})`); params.push(...p); }
     for (const [k, op, end] of [['joined_from', '>=', false], ['joined_to', '<=', true]]) if (a[k]) { const d = dayOf(a[k], end); if (!d) return badDate(a[k]); where.push(`m.date_joined ${op} ?`); params.push(d); }
+    if (a.missing) {
+      const field = { 'date joined': 'm.date_joined', 'join date': 'm.date_joined', patrol: 'm.patrol', 'swim test': 'm.swim_date', swim: 'm.swim_date', grade: 'm.grade' }[String(a.missing).trim().toLowerCase().replace(/_/g, ' ')];
+      if (!field) return { refuse: `"${a.missing}" is not a field this tool checks. Use one of: date joined, patrol, swim test, grade.` };
+      where.push(`m.scout IS NOT NULL AND (${field} IS NULL OR ${field} = '')`); // not in the export at all is not "nothing entered"
+      const absent = lib.select('SELECT s.scout FROM scouts s LEFT JOIN members m ON m.scout = s.scout WHERE m.scout IS NULL ORDER BY CAST(SUBSTR(s.scout, 2) AS INT)').rows.map((x) => x[0]);
+      if (absent.length) notes.push(`Not in the Scout/Members Export at all, so not checked: ${absent.join(', ')}.`);
+    }
     if (a.oa_member !== undefined && a.oa_member !== '') { where.push('COALESCE(m.oa_member, 0) = ?'); params.push(/^(true|1|yes)$/i.test(String(a.oa_member)) ? 1 : 0); }
     const blank = lib.select('SELECT scout FROM members WHERE date_joined IS NULL ORDER BY CAST(SUBSTR(scout, 2) AS INT)').rows.map((x) => x[0]);
     if (blank.length) notes.push(`No Date Joined is entered in Scoutbook for ${blank.join(', ')}${a.joined_from || a.joined_to ? ', so they cannot be placed by date and are left out' : ''}.`);
@@ -332,7 +339,7 @@ function roster(lib, a = {}) {
   }
   const r = lib.select(`SELECT s.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank, COALESCE(r.rank, '-') AS working_on${more ? ", m.patrol, m.grade, m.date_joined, CASE WHEN m.swim IS NULL THEN 'none recorded' WHEN m.swim_date IS NULL THEN m.swim || ' (no test date)' ELSE m.swim END AS swim_level, m.swim_date, CASE m.oa_member WHEN 1 THEN 'yes' ELSE 'no' END AS order_of_the_arrow, m.oa_ordeal, m.oa_brotherhood, m.oa_vigil" : ''} FROM scouts s
     LEFT JOIN rank_readiness r ON r.scout = s.scout AND r.is_next_rank = 1${more ? ' LEFT JOIN members m ON m.scout = s.scout' : ''}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY CAST(SUBSTR(s.scout, 2) AS INT)`, params);
-  return { ...r, title: `Troop roster${a.patrol ? ` (patrol: ${a.patrol})` : ''}`, ...(notes.length ? { note: notes.join(' ') } : {}) };
+  return { ...r, title: `Troop roster${a.patrol ? ` (patrol: ${a.patrol})` : ''}${a.missing ? ` (no ${a.missing} entered in Scoutbook)` : ''}`, ...(notes.length ? { note: notes.join(' ') } : {}) };
 }
 
 const MEASURES = { 'camping nights': 'camping_nights', 'camping days': 'camping_days', 'frost points': 'frost_points', 'service hours': 'service_hours', 'conservation hours': 'conservation_hours', 'hiking miles': 'hiking_miles' };
@@ -356,16 +363,18 @@ function activityTotals(lib, a = {}) {
   const cols = { camping_nights: sum('nights', 'camping'), camping_days: sum('days', 'camping'), frost_points: sum('frost_points', 'camping'), service_hours: sum('hours', 'service'), conservation_hours: sum('hours', 'conservation'), hiking_miles: sum('miles', 'hiking') };
   const shown = key ? [MEASURES[key]] : Object.keys(cols);
   const rank = shown[0], least = Number(a.at_least);
-  const bounded = a.at_least !== undefined && a.at_least !== '' && Number.isFinite(least);
-  if (bounded && !key) return { refuse: `at_least needs a measure: ${Object.keys(MEASURES).join(', ')}.` };
+  const most = Number(a.at_most), given = (v) => v !== undefined && v !== '' && v !== null;
+  const bounded = given(a.at_least) && Number.isFinite(least), capped = given(a.at_most) && Number.isFinite(most);
+  if ((bounded || capped) && !key) return { refuse: `at_least and at_most need a measure: ${Object.keys(MEASURES).join(', ')}.` };
+  const having = [...(bounded ? [`${cols[rank]} >= ?`] : []), ...(capped ? [`${cols[rank]} <= ?`] : [])];
   const order = key || /most|desc|least|asc/i.test(String(a.order || '')) ? `${cols[rank]} ${/least|asc/i.test(String(a.order || '')) ? 'ASC' : 'DESC'}, ` : '';
   const limit = Number(a.limit) > 0 ? ` LIMIT ${Math.floor(Number(a.limit))}` : '';
   const members = has(lib, 'members') ? ' LEFT JOIN members m ON m.scout = s.scout' : '';
   const group = byPatrol ? "COALESCE(m.patrol, 'no patrol')" : 's.scout';
   const r = lib.select(`SELECT ${byPatrol ? `${group} AS patrol, COUNT(DISTINCT s.scout) AS scouts` : "s.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank"}, ${shown.map((c) => `${cols[c]} AS ${c}`).join(', ')}, COALESCE(SUM(${key ? `CASE WHEN x.log = '${LOG_OF[MEASURES[key]]}' THEN x.repeated ELSE 0 END` : 'x.repeated'}), 0) AS repeated_entries
-    FROM scouts s${members} LEFT JOIN activities x ON ${join.join(' AND ')}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} GROUP BY ${group}${bounded ? ` HAVING ${cols[rank]} >= ?` : ''} ORDER BY ${order}${byPatrol ? group : 'CAST(SUBSTR(s.scout, 2) AS INT)'}${limit}`, [...jp, ...wp, ...(bounded ? [least] : [])]);
+    FROM scouts s${members} LEFT JOIN activities x ON ${join.join(' AND ')}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} GROUP BY ${group}${having.length ? ` HAVING ${having.join(' AND ')}` : ''} ORDER BY ${order}${byPatrol ? group : 'CAST(SUBSTR(s.scout, 2) AS INT)'}${limit}`, [...jp, ...wp, ...(bounded ? [least] : []), ...(capped ? [most] : [])]);
   const span = a.from_date || a.to_date ? `; activities starting ${a.from_date ? `from ${a.from_date} ` : ''}${a.to_date ? `to ${a.to_date}` : ''}`.trimEnd() : '';
-  return { ...r, title: `${key || 'Activity totals'} from the Activity Log, per ${byPatrol ? 'patrol' : 'Scout'}${bounded ? ` (at least ${least})` : ''}${a.patrol ? ` (patrol: ${a.patrol})` : ''}${span}`,
+  return { ...r, title: `${key || 'Activity totals'} from the Activity Log, per ${byPatrol ? 'patrol' : 'Scout'}${bounded ? ` (at least ${least})` : ''}${capped ? (most === 0 ? ' (none logged)' : ` (at most ${most})`) : ''}${a.patrol ? ` (patrol: ${a.patrol})` : ''}${span}`,
     note: '0 means nothing is logged in Scoutbook, not that the Scout did nothing. Conservation hours are logged separately from service hours and are not added to them. repeated_entries = exact repeats of another entry of the same Scout; Scoutbook counts them in its totals, so they are counted here too, and the leader may want to check them. These are all logged nights, not the nights a requirement or Order of the Arrow would accept.' };
 }
 
@@ -384,7 +393,7 @@ const SHOW_MODEL_ROWS = 60;
 const SHOW_MODEL_CHARS = 12000; // same cap as a raw query; the leader's table always has every row
 // Settings that narrow a result. When a result comes back empty, each is tried alone without it, so the model (and the
 // leader) can see which setting emptied it instead of reading "no rows" as "no Scouts".
-const NARROWING = ['exclude_current_rank', 'current_rank', 'scouts', 'status', 'next_step', 'requirement', 'min_percent', 'with_progress_only', 'eagle_required', 'scouts_exactly', 'min_items', 'min_slots', 'patrol', 'joined_from', 'joined_to', 'oa_member', 'from_date', 'to_date', 'at_least'];
+const NARROWING = ['exclude_current_rank', 'current_rank', 'scouts', 'status', 'next_step', 'requirement', 'min_percent', 'with_progress_only', 'eagle_required', 'scouts_exactly', 'min_items', 'min_slots', 'patrol', 'joined_from', 'joined_to', 'oa_member', 'from_date', 'to_date', 'at_least', 'at_most', 'missing'];
 const RANK_SCOPED = new Set(['advancement_status', 'rank_progress', 'troop_roster', 'eagle_progress', 'activity_totals']);
 
 /** Which Scouts a result covers, said plainly in its title (so a reply cannot claim a filter that was not applied). */

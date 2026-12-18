@@ -54,6 +54,7 @@ export const TOOLS3 = [
   fn("troop_roster", "Every Scout in the unit: code, current rank, rank being worked on; and, when the leader added the Scout/Members Export, patrol, grade, date joined, swim classification and Order of the Arrow.", {
     patrol: s("Only this patrol, by any part of its name"), joined_from: s("Only Scouts whose Date Joined is on or after this: YYYY, YYYY-MM or YYYY-MM-DD"), joined_to: s("... on or before this"),
     oa_member: { type: "boolean", description: "Only Order of the Arrow members (true) or non-members (false)" },
+    missing: s("Only Scouts with nothing entered in Scoutbook for: date joined | patrol | swim test | grade"),
     current_rank: s(`Only Scouts holding these ranks: ${RANKS}`), exclude_current_rank: s(`Leave out Scouts holding these ranks: ${RANKS}`),
   }),
   fn("advancement_status", "Each Scout's status on one item, several items, or a whole category (or every category), in Scoutbook's terms.", {
@@ -95,6 +96,7 @@ export const TOOLS3 = [
   fn("activity_totals", "Totals from Scoutbook's Activity Log (when the leader added the Activity Log Export): camping nights and days, frost points, service hours, conservation hours, hiking miles; per Scout or per patrol.", {
     measure: s("camping nights | camping days | frost points | service hours | conservation hours | hiking miles. Leave out for all of them"),
     at_least: { type: "number", description: "Only those with at least this much of the measure" },
+    at_most: { type: "number", description: "Only those with at most this much (0 = nothing logged)" },
     from_date: s("Only activities starting on or after this: YYYY, YYYY-MM or YYYY-MM-DD"), to_date: s("... on or before this"),
     group_by: s("scout | patrol"), patrol: s("Only this patrol, by any part of its name"), scouts: s("Only these Scout codes, comma-separated"),
     current_rank: s(`Only Scouts holding these ranks: ${RANKS}`), exclude_current_rank: s(`Leave out Scouts holding these ranks: ${RANKS}`),
@@ -111,7 +113,7 @@ const TOOL_NAMES3 = new Set(TOOLS3.map((t) => t.function.name));
 const MAX_CALLS = 8;
 // Settings that narrow a unit result to fewer rows. A tool with none of them (court_of_honor) cannot be re-run narrower,
 // so the checks never tell the model to try (core re-run 2026-12-10: told to, it repeated the same call until stopped).
-const NARROWING = ["at_least", "patrol", "min_slots", "status", "scouts", "exclude_current_rank", "current_rank", "limit", "min_percent", "with_progress_only", "next_step", "requirement", "scouts_exactly", "min_items", "next_rank_only", "eagle_required", "sql_a"];
+const NARROWING = ["at_most", "missing", "at_least", "patrol", "min_slots", "status", "scouts", "exclude_current_rank", "current_rank", "limit", "min_percent", "with_progress_only", "next_step", "requirement", "scouts_exactly", "min_items", "next_rank_only", "eagle_required", "sql_a"];
 export const NARROWABLE3 = new Set(TOOLS3.filter((t) => NARROWING.some((k) => k in t.function.parameters.properties)).map((t) => t.function.name));
 /** Result numbers in this question's tool messages, and whether any came from a tool that can be re-run narrower. */
 function resultsIn(questionMessages) {

@@ -82,3 +82,16 @@ test('v3 tools: activity totals and roster details; without the report they say 
   assert.match(t.run('troop_roster', { joined_to: '2024' }), /No Date Joined is entered in Scoutbook for S2, so they cannot be placed by date and are left out/);
   assert.match(t.run('troop_roster', { patrol: 'Bear' }), /no patrol matches "Bear"\. The patrols are: /);
 });
+
+test('v3 tools: "at most" and "missing" keep only the Scouts asked about (2026-12-18: whole roster placed for "none logged" and "no join date")', async () => {
+  const lib = await library(), t = unitTools3(lib);
+  lib.loadReport('members', MEMBERS); lib.loadReport('activities', ACTIVITY);
+  const rows = (n, a) => { t.run(n, a); return [...t.results.values()].pop().rows.map((r) => r[0]); };
+  assert.deepEqual(rows('activity_totals', { measure: 'service hours', at_most: 0 }), ['S2', 'S3']);
+  assert.match(t.run('activity_totals', { measure: 'service hours', from_date: '2026', at_most: 0 }), /\(none logged\)/);
+  assert.deepEqual(rows('activity_totals', { measure: 'camping nights', at_least: 1, at_most: 5 }), ['S1']);
+  assert.match(t.run('activity_totals', { at_most: 0 }), /^Not run: at_least and at_most need a measure/);
+  assert.deepEqual(rows('troop_roster', { missing: 'date joined' }), ['S2']);
+  assert.deepEqual(rows('troop_roster', { missing: 'swim test' }), ['S2']);
+  assert.match(t.run('troop_roster', { missing: 'shoe size' }), /^Not run: "shoe size" is not a field/);
+});
