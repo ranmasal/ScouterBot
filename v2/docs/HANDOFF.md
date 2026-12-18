@@ -1,5 +1,7 @@
 # ScouterBot v2: session handoff (updated 2026-12-14)
 
+**2026-12-19 to 12-22: the leader is away. Follow `docs/AWAY-PLAN.md` (limits, ordered list, log).**
+
 **NEXT (approved by the leader 2026-12-18 for the next day):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
 `AI_BUDGET_OK=3000 node eval/run-unit.mjs C:/Users/ranma/Downloads/Troop2020G_Advancement_20261218.csv --agent v3 --reps 1
