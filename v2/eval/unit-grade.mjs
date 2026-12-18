@@ -4,7 +4,13 @@
 // rows(sql) runs a query on the session library and returns arrays of strings. No AI is used here.
 
 export const codesIn = (text) => new Set((String(text).match(/\bS\d{1,3}\b/g) || []));
-export const numbersIn = (text) => new Set((String(text).match(/\b\d+\b/g) || []));
+// Numbers written as words count too ("Six Scouts", "twenty-one"): leader's yes, 2026-12-18.
+const UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const wordsToDigits = (text) => String(text)
+  .replace(new RegExp(`\\b(${Object.keys(TENS).join('|')})(?:[- ](${UNITS.slice(1, 10).join('|')}))?\\b`, 'gi'), (m, t, u) => String(TENS[t.toLowerCase()] + (u ? UNITS.indexOf(u.toLowerCase()) : 0)))
+  .replace(new RegExp(`\\b(${UNITS.join('|')})\\b`, 'gi'), (m) => String(UNITS.indexOf(m.toLowerCase())));
+export const numbersIn = (text) => new Set((wordsToDigits(text).match(/\b\d+\b/g) || []));
 const norm = (s) => String(s).toLowerCase().replace(/[’']/g, '').replace(/\s+/g, ' ');
 const itemKey = (i) => norm(i).replace(/\s*\(.*$/, '');
 
@@ -14,6 +20,10 @@ const orderedCodes = (text) => [...new Set(String(text).match(/\bS\d{1,3}\b/g) |
  *  returning (scout, score), higher = closer. The Scouts named must all be in that reading, and no Scout closer than the
  *  farthest one named may be left out (ties at the edge are fine). At least two Scouts must be named. */
 const LEAVING_OUT = /excluding|excluded|except|left out|leaving out|not included|not including|not in this list|do not count/i;
+// A Scout named only to explain why he is NOT part of the answer ("S5 and S7 have finished the badge", "S1's conference is
+// already approved") is not named as an answer (leader's yes, 2026-12-18). Table rows are never read this way.
+const EXPLAINING = new RegExp(LEAVING_OUT.source + /|\balready\b|\bfinished the\b|\bno longer\b|\bnot (?:ready|waiting|yet|part of)\b|\binstead\b|\brather than\b|\bother than\b/.source, 'i');
+const answerCodes = (text) => new Set(orderedCodes(String(text).split(/(?<=[.!?])\s+|\n/).filter((s) => /^\s*\|/.test(s) || !EXPLAINING.test(s)).join('\n')));
 function gradeClosest(q, reply, rows) {
   // Scouts mentioned only in a sentence about who was left out are not named as closest.
   const got = orderedCodes(String(reply).split(/(?<=[.!?])\s+|\n/).filter((s) => !LEAVING_OUT.test(s)).join('\n'));
@@ -52,7 +62,7 @@ export function grade(q, reply, rows) {
   if (q.check === 'scouts') {
     const want = new Set(rows(q.truth).map((r) => r[0]));
     const ok = new Set([...want, ...(q.optional ? rows(q.optional).map((r) => r[0]) : [])]);
-    const got = codesIn(reply);
+    const got = answerCodes(reply);
     const missing = [...want].filter((c) => !got.has(c)), extra = [...got].filter((c) => !ok.has(c));
     if (!want.size && !got.size && !/\b(no|none|nobody|no one|not any|zero|0)\b/i.test(reply)) return { result: 'FAIL', why: 'truth is nobody, but the reply does not say so' };
     return !missing.length && !extra.length ? { result: 'PASS', why: `all ${want.size} Scouts, no extras` } : { result: 'FAIL', why: `missing ${missing.join(',') || '-'}; extra ${extra.join(',') || '-'}` };

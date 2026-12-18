@@ -63,3 +63,14 @@ test('null answers include wrong Scouts and a wrong number that is not an accept
   assert.match(wrong, /\b7\b/);
   assert.equal(oracleReply({ check: 'number', truth: 'T' }, rows), 'The answer is 5.');
 });
+
+test('numbers written as words count; Scouts named only to explain are not the answer (leader, 2026-12-18)', async () => {
+  const { grade } = await import('../unit-grade.mjs');
+  const rows = (sql) => (sql === 'SIX' ? [['6']] : sql === 'S4S9' ? [['S4'], ['S9']] : sql === 'NONE' ? [] : []);
+  assert.equal(grade({ check: 'number', truth: 'SIX' }, 'Six Scouts are at least 50% along.', rows).result, 'PASS');
+  assert.equal(grade({ check: 'number', truth: 'SIX' }, 'Seven Scouts are at least 50% along.', rows).result, 'FAIL');
+  assert.equal(grade({ check: 'scouts', truth: 'S4S9' }, 'S4 and S9 still need it. S5 and S7 have finished the badge.', rows).result, 'PASS');
+  assert.equal(grade({ check: 'scouts', truth: 'NONE' }, 'No, nobody is waiting. S1 has everything approved, but the conference is already done.', rows).result, 'PASS');
+  assert.equal(grade({ check: 'scouts', truth: 'S4S9' }, 'S4 and S9 are not ready yet.', rows).result, 'FAIL', 'naming the right Scouts while saying they are not the answer fails');
+  assert.equal(grade({ check: 'scouts', truth: 'S4S9' }, 'S4 needs it.\n| S9 | already approved |', rows).result, 'PASS', 'table rows always count');
+});
