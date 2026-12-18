@@ -76,4 +76,17 @@ decisions are D1-D42 in `docs/DESIGN.md`.
 - Before handing work over: run the free checks; propose (with cost) the live eval that would show the change helped.
   Report before/after rates, and say what the engineering did versus what the model did on its own.
 - Diagnose before fixing: symptom, three hypotheses, evidence with the exact line, one scoped fix, re-run.
+
+## Testing on the free tier (the leader decided 2026-12-18 to stay on the free plan)
+
+The leader is tired of waiting days for a run, only to undo the change and retest. Work so that a day's allowance moves
+the bot forward:
+- **One change per measurement.** Never deploy or measure two changes together (12-14/15: two changes, worse, both undone).
+- **Free first, every time:** unit tests, replay of saved trajectories (`eval/runs/`), the tools on the real exports with
+  `--reports`, `--tools-check`, `--selftest`. Prove the fix on the saved failing case before spending neurons.
+- **Live, test only what the change touches:** the affected questions, 3 tries each, old against new on the same day
+  (about 1,000-2,000 neurons). The full 15 x 3 (about 6,800) only before telling the leader a version is better.
+- **Noise:** with 15 questions, 11 vs 10 right-every-time is noise. Do not undo or celebrate on one point; say so.
+- **Priorities:** missing data and real failures the leader reports beat tuning the same 15 questions.
+- Plan the day's neurons before the first call; say the plan and its cost in one line.
   Two failures with the same approach means try a fundamentally different one.
