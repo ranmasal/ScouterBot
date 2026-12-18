@@ -4,8 +4,10 @@
 - Report questions (`eval/unit-questions-reports.json`, run with `--questions ... --reports ...`), 3 tries each:
   Order of the Arrow 3/3; missing join date 0/3 -> 3/3 after `missing` filter (3087a44); no service hours in 2026
   0/3 -> 0/3 -> 2/3 after the checks name each tool's own narrowing settings (4fd8a0c, Worker 357f6958). 20 camping nights 1/1 (12-17).
-- That check change touches every question, so the next full core run tells whether it helped or hurt the 15.
-- Neurons 12-18: ~3,300 (runs `20261218-131537`, `-132004`, `-132240`).
+- Core 15 x 2 after it (`20261218-132415`): 23/29 graded (79%), first two tries 23 right = same as 12-17's first two
+  tries; 3 questions better, 3 worse: noise, no harm. The last answer stopped at Cloudflare's limit at ~7,900 of our
+  metered neurons (its window is rolling, so the day before still counted).
+- Neurons 12-18: ~7,900 (runs `20261218-131537`, `-132004`, `-132240`, `-132415`).
 
 **START HERE (2026-12-17, end of day).** Today: 6,919 of 8,000 neurons.
 - Core run `20261217-144907` on b6e61db, the first complete one (45/45): **37/45 (82%), right every time 10/15**.
