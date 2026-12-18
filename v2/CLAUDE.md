@@ -26,6 +26,8 @@ decisions are D1-D42 in `docs/DESIGN.md`.
   **leader** approval.
 - The Eagle Scout board of review and approval go through the **council** (Eagle Scout Application), not Scoutbook.
 - Honor qualifiers exactly: "excluding", "including", "every rank except".
+- **"Closest to the next rank"** (leader, 2026-12-18): a general question answered with every Scout sorted from fewest to
+  most steps left is a success. When the question names a rank, Scouts far from that rank in the list are a miss.
 
 ## Cost: the free tier is shared and runs out
 
