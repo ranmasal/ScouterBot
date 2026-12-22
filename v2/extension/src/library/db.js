@@ -267,13 +267,20 @@ export function createLibrary(SQL) {
       const others = new Set();
       const code = (id) => { const c = codeById.get(id); if (!c) others.add(id); return c; };
       let used = 0; const problems = [];
+      // Unit check: a file in which nobody is a Scout of the Advancements Export belongs to another unit (the Boys and
+      // Girls troops both show as "Troop 2020"). It is not used, and what was loaded before stays.
+      const otherUnit = (matched) => (matched === 0 && others.size > 0
+        ? { kind, used: 0, others: others.size, problems: [`none of the ${others.size} people in this file are Scouts in the Advancements Export, so it looks like another unit's report; it was not used`], wrongUnit: true }
+        : null);
       if (kind === 'members') {
         const rows = [...parseMembers(csvText)].map(([id, m]) => [code(id), m.patrol || null, m.grade || null, m.date_joined, m.swim || null, m.swim_date, m.oa_member, m.oa_active, m.oa_election, m.oa_ordeal, m.oa_brotherhood, m.oa_vigil]).filter((r) => r[0]);
+        const wrong = otherUnit(rows.length); if (wrong) return wrong;
         db.run('DELETE FROM members'); insert('members', rows, 12); used = rows.length;
         if (rows.length < codeById.size) problems.push(`${codeById.size - rows.length} Scout(s) of the Advancements Export are not in this file`);
       } else if (kind === 'activities') {
         const { rows: all, otherLogs } = parseActivities(csvText);
         const rows = all.map((a) => [code(a.id), a.log, a.start, a.end, a.hours, a.nights, a.days, a.frost, a.miles, a.repeat]).filter((r) => r[0]);
+        const wrong = otherUnit(rows.length); if (wrong) return wrong;
         db.run('DELETE FROM activities'); insert('activities', rows, 10); used = rows.length;
         if (otherLogs.length) problems.push(`log types not read: ${otherLogs.join(', ')}`);
       } else if (kind === 'in_progress') {
@@ -281,6 +288,7 @@ export function createLibrary(SQL) {
         // Scoutbook calls a badge Started once a counselor, a leader signature or a comment is on it; the Advancements
         // Export shows only completed requirements, so those badges looked "not started".
         const names = new Map(this.select("SELECT DISTINCT item FROM item_progress WHERE category = 'merit_badge'").rows.map(([i]) => [itemKey(i), i]));
+        const wrong = otherUnit(rows.filter((r) => code(r.id)).length); if (wrong) return wrong;
         for (const r of rows) {
           const c = code(r.id), item = names.get(itemKey(r.item));
           if (!c) continue;

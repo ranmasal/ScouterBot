@@ -61,6 +61,20 @@ test('the library joins every report on the member ID, counts who it left out, a
   assert.ok(!lib.loaded.has('members'), 'a new export drops the others: codes may have moved');
 });
 
+test("unit check: a report in which nobody is this unit's Scout is refused and what was loaded stays (2026-12-18: the unit switch failed once)", async () => {
+  const lib = await library();
+  lib.loadReport('members', MEMBERS);
+  const other = (csv) => csv.replace(/\b10([123])\b/g, '80$1'); // same layout, another unit's member IDs
+  for (const [kind, csv] of [['members', MEMBERS], ['activities', ACTIVITY], ['in_progress', MBIP]]) {
+    const r = lib.loadReport(kind, other(csv));
+    assert.equal(r.wrongUnit, true, kind);
+    assert.equal(r.used, 0, kind);
+    assert.match(r.problems[0], /another unit's report; it was not used/, kind);
+  }
+  assert.equal(lib.select("SELECT COUNT(*) FROM members").rows[0][0], 2, 'the right file loaded earlier is kept');
+  assert.equal(lib.select("SELECT COUNT(*) FROM item_progress WHERE status = 'started'").rows[0][0], 0, 'no badge started from the wrong file');
+});
+
 test('v3 tools: activity totals and roster details; without the report they say which one is needed and claim nothing', async () => {
   const lib = await library(), t = unitTools3(lib);
   assert.match(t.run('activity_totals', { measure: 'camping nights' }), /^Not run: this needs Scoutbook's Activity Log Export/);

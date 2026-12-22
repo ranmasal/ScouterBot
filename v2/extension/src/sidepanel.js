@@ -13,7 +13,7 @@ import { renderMarkdown } from './markdown.js';
 import { buildModel, ExportFormatError, findScout } from './advancement/model.js';
 import { answerAdvancement } from './advancement/query.js';
 import { routeQuestion, TROOP_HINT } from './route.js';
-import { pullAdvancementExport, PullError } from './advancement/pull.js';
+import { pullAdvancementExport, pullExports, PullError } from './advancement/pull.js';
 import { buildPagePayload, createChatContext, resetContext, beginPageRead, checkTypedMessage, finalizeMessage, addSessionNames, scanBody, buildRedactedBody } from './privacy/index.js';
 
 const $ = (id) => document.getElementById(id);
@@ -280,8 +280,13 @@ function describeError(e) {
 // New chat, a new export, LIB_IDLE_MS without use, or closing the side panel. Nothing is written to disk.
 const LIB_IDLE_MS = 30 * 60 * 1000;
 let libTimer = null;
-// Other Scoutbook reports the leader added (Settings). In memory only, until the panel closes.
-const reports = new Map(); // kind -> { csv, file, date, result }
+// Other Scoutbook reports: files the leader added (Settings), or fetched from Scoutbook Plus (auto: true) when the session
+// library is built. A file the leader added is never replaced by a fetched one. In memory only, until the panel closes.
+const reports = new Map(); // kind -> { csv, file, date, result, auto? }
+// The reports fetched automatically. The Merit Badge In-Progress Report takes several steps in Scoutbook (not built yet), so
+// it is still added as a file.
+const AUTO_REPORTS = ['members', 'activities'];
+let fetchNotes = []; // what could not be fetched, shown with the reports list
 function useReport(kind) {
   const r = reports.get(kind);
   try { r.result = state.lib.loadReport(kind, r.csv, r.date); } catch { r.result = { used: 0, others: 0, problems: ['this file could not be read'] }; }
@@ -290,9 +295,9 @@ function useReport(kind) {
 function showReports(extra = []) {
   const line = (t) => { const li = document.createElement('li'); li.textContent = t; return li; };
   const what = { members: 'Scouts', activities: 'activity entries', in_progress: 'merit badges in progress' };
-  $('reports-list').replaceChildren(...[...reports].map(([kind, r]) => line(`${REPORTS[kind].label}, file of ${r.date.toLocaleDateString()}: ${r.result
+  $('reports-list').replaceChildren(...[...reports].map(([kind, r]) => line(`${REPORTS[kind].label}, ${r.auto ? `fetched from Scoutbook Plus at ${r.date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : `file of ${r.date.toLocaleDateString()}`}: ${r.result
     ? `${r.result.used} ${what[kind]} read${r.result.others ? `; ${r.result.others} people in it are not on your Scout roster (adults or former Scouts) and were not read` : ''}${r.result.problems.length ? `. Check: ${r.result.problems.join('; ')}` : ''}.`
-    : 'ready; it is read with your next question about the unit.'}`)), ...extra.map(line));
+    : 'ready; it is read with your next question about the unit.'}`)), ...fetchNotes.map(line), ...extra.map(line));
 }
 async function addReports(files) {
   const extra = [];
@@ -302,6 +307,7 @@ async function addReports(files) {
     if (kind === 'advancements') { extra.push(`${f.name}: not needed, ScouterBot gets the Advancements Export from Scoutbook Plus itself.`); continue; }
     if (!kind) { extra.push(`${f.name}: not one of the reports ScouterBot can read yet, so it was not used.`); continue; }
     reports.set(kind, { csv, file: f.name, date: new Date(f.lastModified), result: null });
+    fetchNotes = fetchNotes.filter((n) => !n.startsWith(REPORTS[kind].label));
     if (state.lib) useReport(kind);
   }
   showReports(extra);
@@ -314,12 +320,47 @@ async function unitLibrary(text) {
     const SQL = await globalThis.initSqlJs({ locateFile: (f) => chrome.runtime.getURL('vendor/sqljs/' + f) });
     state.lib = createLibrary(SQL);
     state.lib.loadAdvancements(adv.csv, adv.pulledAt);
+    for (const [kind, r] of [...reports]) if (r.auto) reports.delete(kind); // fetched again below, with this export
     for (const kind of reports.keys()) useReport(kind); // the reports the leader added join on this export's Scouts
+    await fetchOtherReports(adv);
   }
   clearTimeout(libTimer);
   libTimer = setTimeout(() => { if (state.lib) { state.lib.close(); state.lib = null; } }, LIB_IDLE_MS);
   return state.lib;
 }
+// Fetch the other reports from the same Scoutbook Plus page as the Advancements Export. Each one is checked twice for the
+// unit: the unit on screen must be the one the Advancements Export came from, and the people in it must be this unit's Scouts
+// (loadReport). A report that fails is named for the leader; the question goes on without it, and adding the file still works.
+async function fetchOtherReports(adv) {
+  const kinds = AUTO_REPORTS.filter((k) => !reports.has(k));
+  fetchNotes = [];
+  if (!kinds.length) return;
+  setBusy(true, 'Getting your unit’s other reports from Scoutbook Plus…');
+  let got;
+  try { got = await pullExports(kinds.map((k) => ({ key: k, label: REPORTS[k].label, accept: (csv) => reportKind(csv) === k })), (m) => setBusy(true, m)); }
+  catch { got = new Map(kinds.map((k) => [k, { error: new PullError('failed', 'Scoutbook Plus could not be opened.') }])); }
+  const failed = [];
+  for (const k of kinds) {
+    const r = got.get(k);
+    let why = r && r.error ? r.error.message : null;
+    if (!why && adv.unit && r.unit && r.unit !== adv.unit) why = `Scoutbook Plus showed ${r.unit} instead of ${adv.unit}, so it was not used.`;
+    if (!why) {
+      reports.set(k, { csv: r.csv, file: REPORTS[k].label, date: r.pulledAt, result: null, auto: true });
+      useReport(k);
+      const res = reports.get(k).result;
+      if (res && (res.wrongUnit || (!res.used && res.problems.length))) { reports.delete(k); why = res.problems.join('; '); }
+    }
+    if (why) failed.push(`${REPORTS[k].label}: not fetched. ${why} You can still add the file in Settings > Scoutbook reports.`);
+  }
+  fetchNotes = failed;
+  showReports();
+  if (failed.length) {
+    const n = document.createElement('div'); n.className = 'tag';
+    n.textContent = `Not available for this answer: ${failed.join(' ')}`;
+    $('log').appendChild(n);
+  }
+}
+
 async function askAgent(text) {
   const ctx = state.ctx;
   const m = state.adv ? state.adv.model : null;

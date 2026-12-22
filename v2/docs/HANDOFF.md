@@ -4,6 +4,16 @@
 only item 1 was done: the free model on the 16 Girls questions, 16/16 (Haiku 14/16), 2,240 neurons. No code changed. Next on
 the list: item 2 (policy search ranking). The scheduled task `scouterbot-away-daily` is paused.
 
+**2026-12-22 later (leader signed in to Scoutbook): item 4 built, NOT tried in the extension yet.** Seen in Chrome (read-only):
+Scout/Members Export and Activity Log Export go through `window.open` to the same `reportspd.scouting.org/.../sbreports.aspx`
+(`ExecuteContainerAPI`) as Advancements Export, so the same catch and allow-list work. `pullExports` (pull.js) pulls several
+rows from one background tab; the side panel fetches both when the session library is built, unless the leader added that
+file. Unit check, twice: the unit on screen must equal the Advancements Export's, and `loadReport` refuses a file in which
+nobody is a Scout of the export (`wrongUnit`), keeping what was loaded. The "Troop 2020" label alone cannot tell Boys from Girls.
+Real files: Boys members (26 people) and activities (59) refused against the Girls export; Girls' own 3 reports load as before.
+A failed fetch is named in chat and in Settings, and the question goes on. In-Progress (5 steps in Scoutbook) is still a file.
+**Leader: reload the extension and ask a unit question; check Settings > Scoutbook reports says "fetched from Scoutbook Plus".**
+
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
 `AI_BUDGET_OK=3000 node eval/run-unit.mjs C:/Users/ranma/Downloads/Troop2020G_Advancement_20261218.csv --agent v3 --reps 1

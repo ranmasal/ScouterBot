@@ -44,10 +44,10 @@ function waitForLoad(tabId) {
 
 // ---- functions injected into the Scoutbook Plus page (MAIN world). They must be self-contained. ----
 
-/** Find the Export button of the "Advancements Export" row; hook window.open; click it. */
-function pageClickExport() {
+/** Find the Export button of the row named rowLabel; hook window.open; click it. */
+function pageClickExport(rowLabel) {
   if (location.pathname.startsWith('/login')) return { state: 'login' };
-  const labels = [...document.querySelectorAll('body *')].filter((el) => el.children.length === 0 && el.textContent.trim() === 'Advancements Export');
+  const labels = [...document.querySelectorAll('body *')].filter((el) => el.children.length === 0 && el.textContent.trim() === rowLabel);
   let button = null;
   for (const label of labels) {
     let box = label.parentElement;
@@ -76,9 +76,67 @@ function pageReadCaptured() {
   return window.__sbExportUrl === undefined ? { state: 'lost' } : { state: window.__sbExportUrl ? 'ok' : 'waiting', url: window.__sbExportUrl || null };
 }
 
-async function runInPage(tabId, func) {
-  const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func });
+async function runInPage(tabId, func, args = []) {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func, args });
   return res && res.result;
+}
+
+/** Click one row's Export (the page is already open) and fetch what it points to. Throws PullError. */
+async function exportRow(tabId, label, accept, onProgress) {
+  const t0 = Date.now();
+  let r;
+  for (;;) {
+    r = await runInPage(tabId, pageClickExport, [label]).catch(() => ({ state: 'not_ready' }));
+    if (r.state === 'login') throw new PullError('not_logged_in', 'You are not logged in to Scoutbook Plus. Log in at advancements.scouting.org in this browser, then ask again.');
+    if (r.state === 'clicked') break;
+    if (Date.now() - t0 > FIND_TIMEOUT_MS) throw new PullError('no_button', `I could not find the "${label}" button on the Scoutbook Plus Reports page. Scoutbook may have changed, or your role may not have access to it.`);
+    await sleep(700);
+  }
+  onProgress(`Requesting the ${label}…`);
+  let url = null;
+  const t1 = Date.now();
+  for (;;) {
+    const c = await runInPage(tabId, pageReadCaptured).catch(() => ({ state: 'lost' }));
+    if (c.state === 'ok') { url = c.url; break; }
+    if (c.state === 'lost' || Date.now() - t1 > CAPTURE_TIMEOUT_MS) throw new PullError('no_export', `Scoutbook Plus did not start the ${label}. Please try again in a moment.`);
+    await sleep(400);
+  }
+  if (!isAllowedExportUrl(url)) throw new PullError('unexpected_url', 'Scoutbook Plus pointed the export somewhere unexpected, so ScouterBot did not follow it.');
+  let res;
+  try { res = await fetch(url, { credentials: 'include', cache: 'no-store' }); }
+  catch { throw new PullError('fetch_failed', `ScouterBot could not download the ${label} from Scoutbook Plus.`); }
+  const csv = await res.text();
+  url = null; // drop the address (it may carry the login) as soon as it has been used
+  if (!res.ok || !accept(csv)) throw new PullError('bad_export', `Scoutbook Plus did not return the ${label} (you may need to log in again).`);
+  return { csv, unit: r.unit || '' };
+}
+
+/**
+ * Pull several Export rows from one background tab of the Reports page. Each row succeeds or fails on its own.
+ * @param {{key:string, label:string, accept:(csv:string)=>boolean}[]} rows
+ * @returns {Promise<Map<string, {csv:string, unit:string, pulledAt:Date} | {error:PullError}>>}
+ */
+export async function pullExports(rows, onProgress = () => {}) {
+  onProgress('Opening Scoutbook Plus Reports in a background tab…');
+  const tab = await chrome.tabs.create({ url: REPORTS_URL, active: false });
+  const out = new Map();
+  try {
+    await waitForLoad(tab.id);
+    onProgress('Waiting for the Reports page…');
+    for (const row of rows) {
+      try { out.set(row.key, { ...(await exportRow(tab.id, row.label, row.accept, onProgress)), pulledAt: new Date() }); }
+      catch (e) {
+        const err = e instanceof PullError ? e : new PullError('failed', `The ${row.label} could not be read.`);
+        out.set(row.key, { error: err });
+        if (err.code === 'not_logged_in') { for (const r of rows) if (!out.has(r.key)) out.set(r.key, { error: err }); break; }
+      }
+    }
+  } catch (e) {
+    for (const r of rows) if (!out.has(r.key)) out.set(r.key, { error: e instanceof PullError ? e : new PullError('failed', `The ${r.label} could not be read.`) });
+  } finally {
+    chrome.tabs.remove(tab.id).catch(() => {});
+  }
+  return out;
 }
 
 /**
@@ -86,40 +144,7 @@ async function runInPage(tabId, func) {
  * @returns {Promise<{csv:string, unit:string, pulledAt:Date}>}
  */
 export async function pullAdvancementExport(onProgress = () => {}) {
-  onProgress('Opening Scoutbook Plus Reports in a background tab…');
-  const tab = await chrome.tabs.create({ url: REPORTS_URL, active: false });
-  let url = null, unit = '';
-  try {
-    await waitForLoad(tab.id);
-    onProgress('Waiting for the Reports page…');
-    const t0 = Date.now();
-    let r;
-    for (;;) {
-      r = await runInPage(tab.id, pageClickExport).catch(() => ({ state: 'not_ready' }));
-      if (r.state === 'login') throw new PullError('not_logged_in', 'You are not logged in to Scoutbook Plus. Log in at advancements.scouting.org in this browser, then ask again.');
-      if (r.state === 'clicked') break;
-      if (Date.now() - t0 > FIND_TIMEOUT_MS) throw new PullError('no_button', 'I could not find the "Advancements Export" button on the Scoutbook Plus Reports page. Scoutbook may have changed, or your role may not have access to it.');
-      await sleep(700);
-    }
-    unit = r.unit || '';
-    onProgress('Requesting the Advancements Export…');
-    const t1 = Date.now();
-    for (;;) {
-      const c = await runInPage(tab.id, pageReadCaptured).catch(() => ({ state: 'lost' }));
-      if (c.state === 'ok') { url = c.url; break; }
-      if (c.state === 'lost' || Date.now() - t1 > CAPTURE_TIMEOUT_MS) throw new PullError('no_export', 'Scoutbook Plus did not start the Advancements Export. Please try again in a moment.');
-      await sleep(400);
-    }
-  } finally {
-    chrome.tabs.remove(tab.id).catch(() => {});
-  }
-  if (!isAllowedExportUrl(url)) throw new PullError('unexpected_url', 'Scoutbook Plus pointed the export somewhere unexpected, so ScouterBot did not follow it.');
-  onProgress('Reading the export…');
-  let res;
-  try { res = await fetch(url, { credentials: 'include', cache: 'no-store' }); }
-  catch { throw new PullError('fetch_failed', 'ScouterBot could not download the export from Scoutbook Plus.'); }
-  const csv = await res.text();
-  url = null; // drop the address (it may carry the login) as soon as it has been used
-  if (!res.ok || !looksLikeAdvancementExport(csv)) throw new PullError('bad_export', 'Scoutbook Plus did not return the advancement export (you may need to log in again).');
-  return { csv, unit, pulledAt: new Date() };
+  const r = (await pullExports([{ key: 'advancements', label: 'Advancements Export', accept: looksLikeAdvancementExport }], onProgress)).get('advancements');
+  if (r.error) throw r.error;
+  return r;
 }
