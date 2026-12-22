@@ -13,6 +13,15 @@ nobody is a Scout of the export (`wrongUnit`), keeping what was loaded. The "Tro
 Real files: Boys members (26 people) and activities (59) refused against the Girls export; Girls' own 3 reports load as before.
 A failed fetch is named in chat and in Settings, and the question goes on. In-Progress (5 steps in Scoutbook) is still a file.
 **Leader: reload the extension and ask a unit question; check Settings > Scoutbook reports says "fetched from Scoutbook Plus".**
+Leader tried it: the fetch worked (patrol, swim, OA columns came from the fetched Scout/Members Export). Their report on the
+answer, and the fixes: (1) tables showed as raw `|` text: the side panel's renderer had no tables (fixed, 1480bdd);
+(2) the note about names took space under every answer (one line after the first question, click to open); (3) "Who on roster
+is 1st class?" placed a 12-column table: troop_roster now gives code, rank and next rank, plus the columns of its filters and
+those the model asks for with `show`; its note names the columns left out (Worker 4d55443f). Live, Girls, 1 try each
+(`20261222-143249`, `-143311`, 411 neurons): the leader's question PASS with 3 columns; oa_members, no_patrol_date PASS;
+"Which patrol is each Scout below First Class in?" (scratch question) FAIL: the model asked for patrol with `show` by itself,
+but its first lookup excluded Tenderfoot and Second Class as if above First Class (rank reading, not the columns) and it
+kept a table it typed next to the placed one. Neurons 12-22: about 2,650.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:

@@ -22,7 +22,7 @@ WHERE INFORMATION IS
 - What the records do not hold: they are Scoutbook's advancement export only (ranks, merit badges, awards and their requirements). They have no positions held, attendance, dues or personal details. Scoutbook itself is the authoritative record and holds more than these reports: when something is not here, say which report was checked, never that Scoutbook or the Scout does not have it.
 - Reports the leader may have added for this session: the Scout/Members Export (patrol, grade, date joined, swim classification, Order of the Arrow; in troop_roster) and the Activity Log Export (camping nights, service hours, hiking miles; in activity_totals). Call the tool to find out: it says when its report has not been added.
 - Unit tools (computed exactly from those records by Scoutbook's rules):
-  - troop_roster: every Scout (or those holding given ranks), current rank, rank being worked on; with the Scout/Members Export also patrol, grade, date joined, swim classification and Order of the Arrow.
+  - troop_roster: every Scout (or those holding given ranks), current rank, rank being worked on; with the Scout/Members Export also patrol, grade, date joined, swim classification and Order of the Arrow, as columns you choose.
   - activity_totals: camping nights and days, frost points, service hours, conservation hours and hiking miles, per Scout or per patrol, for any dates.
   - advancement_status: each Scout's status on one item (badge, award or rank, any spelling), several items, a whole category or every category; statuses are earned, not earned, awaiting approval, counselor approved (merit badges: the leader still has to approve), in progress, started, not started.
   - requirement_status: each Scout's status on the official requirements of one item, or of the ranks above each Scout's current rank.
@@ -51,7 +51,8 @@ const RANKS = "Scout, Tenderfoot, Second Class, First Class, Star, Life, Eagle (
 export const TOOLS3 = [
   V2_BY_NAME.search_official_guides,
   V2_BY_NAME.get_official_requirements,
-  fn("troop_roster", "Every Scout in the unit: code, current rank, rank being worked on; and, when the leader added the Scout/Members Export, patrol, grade, date joined, swim classification and Order of the Arrow.", {
+  fn("troop_roster", "Every Scout in the unit: code, current rank, rank being worked on. With the Scout/Members Export, also the columns named in show and those of the filters used (patrol, grade, date joined, swim classification, Order of the Arrow).", {
+    show: s("Extra columns, comma-separated: patrol | grade | date joined | swim | order of the arrow | all"),
     patrol: s("Only this patrol, by any part of its name"), joined_from: s("Only Scouts whose Date Joined is on or after this: YYYY, YYYY-MM or YYYY-MM-DD"), joined_to: s("... on or before this"),
     oa_member: { type: "boolean", description: "Only Order of the Arrow members (true) or non-members (false)" },
     missing: s("Only Scouts with nothing entered in Scoutbook for: date joined | patrol | swim test | grade"),

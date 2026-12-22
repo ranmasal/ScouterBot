@@ -92,7 +92,17 @@ test('v3 tools: activity totals and roster details; without the report they say 
   assert.match(t.run('activity_totals', { measure: 'camping nights', from_date: 'last year' }), /^Not run: "last year" is not a date/);
   assert.deepEqual(rows('troop_roster', { patrol: 'owl' }).map((r) => r[0]), ['S1', 'S2']);
   assert.deepEqual(rows('troop_roster', { joined_to: '2024' }).map((r) => r[0]), ['S1']);
-  assert.match(t.run('troop_roster', {}), /Nonswimmer \(no test date\)/);
+  assert.match(t.run('troop_roster', { show: 'swim' }), /Nonswimmer \(no test date\)/);
+  // 2026-12-22: code, rank and next rank by default; filters bring their own column; the others are named, not dropped silently.
+  const plain = t.run('troop_roster', {});
+  assert.match(plain, /scout\tcurrent_rank\tworking_on\n/);
+  assert.match(plain, /Columns not in this table \(add them with show\): patrol, grade, date joined, swim, order of the arrow\./);
+  assert.doesNotMatch(plain, /swim_level is what Scoutbook holds/, 'the swim caution only comes with the swim column');
+  assert.match(t.run('troop_roster', { patrol: 'owl' }), /scout\tcurrent_rank\tworking_on\tpatrol\n/);
+  assert.match(t.run('troop_roster', { missing: 'swim test' }), /\tswim_level\tswim_date\n/);
+  assert.match(t.run('troop_roster', { show: 'grade, OA' }), /working_on\tgrade\torder_of_the_arrow\toa_ordeal/);
+  assert.doesNotMatch(t.run('troop_roster', { show: 'all' }), /Columns not in this table/);
+  assert.match(t.run('troop_roster', { show: 'shoe size' }), /"shoe size" is not a column of this tool/);
   assert.match(t.run('troop_roster', { joined_to: '2024' }), /No Date Joined is entered in Scoutbook for S2, so they cannot be placed by date and are left out/);
   assert.match(t.run('troop_roster', { patrol: 'Bear' }), /no patrol matches "Bear"\. The patrols are: /);
 });
