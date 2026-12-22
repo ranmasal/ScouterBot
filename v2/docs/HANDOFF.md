@@ -1,8 +1,10 @@
 # ScouterBot v2: session handoff (updated 2026-12-14)
 
-**2026-12-19 to 12-22: the leader is away. Follow `docs/AWAY-PLAN.md` (limits, ordered list, log).**
+**2026-12-22: back from the away days. Read the summary at the top of `docs/AWAY-PLAN.md`.** No network 12-19 to 12-21, so
+only item 1 was done: the free model on the 16 Girls questions, 16/16 (Haiku 14/16), 2,240 neurons. No code changed. Next on
+the list: item 2 (policy search ranking). The scheduled task `scouterbot-away-daily` is paused.
 
-**NEXT (approved by the leader 2026-12-18 for the next day):** the free Cloudflare model on the same 16 Girls unit
+**DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
 `AI_BUDGET_OK=3000 node eval/run-unit.mjs C:/Users/ranma/Downloads/Troop2020G_Advancement_20261218.csv --agent v3 --reps 1
 --reports C:/Users/ranma/Downloads/Troop_2020_G_scouts.csv,C:/Users/ranma/Downloads/Troop2020GActivityLogReport_20261218.csv,C:/Users/ranma/Downloads/Troop2020GMBIPReport_20261218.csv`
