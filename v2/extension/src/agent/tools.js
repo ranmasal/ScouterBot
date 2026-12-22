@@ -321,7 +321,7 @@ const ROSTER_COLS = {
   swim: "CASE WHEN m.swim IS NULL THEN 'none recorded' WHEN m.swim_date IS NULL THEN m.swim || ' (no test date)' ELSE m.swim END AS swim_level, m.swim_date",
   'order of the arrow': "CASE m.oa_member WHEN 1 THEN 'yes' ELSE 'no' END AS order_of_the_arrow, m.oa_ordeal, m.oa_brotherhood, m.oa_vigil",
 };
-const ROSTER_ALIAS = { 'working on': 'working on', 'next rank': 'working on', 'rank working on': 'working on', patrol: 'patrol', grade: 'grade', 'date joined': 'date joined', 'join date': 'date joined', joined: 'date joined', swim: 'swim', 'swim test': 'swim', 'swim level': 'swim', 'swim classification': 'swim', 'order of the arrow': 'order of the arrow', oa: 'order of the arrow' };
+const ROSTER_ALIAS = { patrol: 'patrol', grade: 'grade', 'date joined': 'date joined', 'join date': 'date joined', joined: 'date joined', swim: 'swim', 'swim test': 'swim', 'swim level': 'swim', 'swim classification': 'swim', 'order of the arrow': 'order of the arrow', oa: 'order of the arrow' };
 
 function roster(lib, a = {}) {
   const where = [], params = [], notes = [];
@@ -343,35 +343,27 @@ function roster(lib, a = {}) {
     }
     if (a.oa_member !== undefined && a.oa_member !== '') { where.push('COALESCE(m.oa_member, 0) = ?'); params.push(/^(true|1|yes)$/i.test(String(a.oa_member)) ? 1 : 0); }
   }
-  // Columns: code, current rank and rank being worked on, plus the columns of the filters used and those asked for in
-  // "show" (2026-12-22: the leader found 12 columns for "who is First Class" hard to read). The rest are named in the note.
-  const shown = new Set();
-  const offered = Object.keys(ROSTER_COLS).filter((c) => more || c === 'working on');
-  for (const w of list(a.show)) {
-    const k = String(w).trim().toLowerCase().replace(/_/g, ' ');
-    if (k === 'all') offered.forEach((c) => shown.add(c));
-    else if (ROSTER_ALIAS[k] && offered.includes(ROSTER_ALIAS[k])) shown.add(ROSTER_ALIAS[k]);
-    else if (ROSTER_ALIAS[k]) return notAdded('Scout/Members Export');
-    else if (k) return { refuse: `"${w}" is not a column of this tool. Use one or more of: ${Object.keys(ROSTER_COLS).join(', ')}, or all.` };
-  }
+  // Columns (leader, 2026-12-22: a pointed question gets a pointed answer). The model sees every column; the leader's table
+  // starts with code, current rank and the columns of the filters used, and the rest open with "Show all columns" (lead).
+  const lead = new Set();
   if (more) {
-    if (a.patrol) shown.add('patrol');
-    if (a.joined_from || a.joined_to) shown.add('date joined');
-    if (a.oa_member !== undefined && a.oa_member !== '') shown.add('order of the arrow');
-    if (a.missing) shown.add(ROSTER_ALIAS[String(a.missing).trim().toLowerCase().replace(/_/g, ' ')]);
-    if (shown.has('date joined') || a.joined_from || a.joined_to) {
-      const blank = lib.select('SELECT scout FROM members WHERE date_joined IS NULL ORDER BY CAST(SUBSTR(scout, 2) AS INT)').rows.map((x) => x[0]);
-      if (blank.length) notes.push(`No Date Joined is entered in Scoutbook for ${blank.join(', ')}${a.joined_from || a.joined_to ? ', so they cannot be placed by date and are left out' : ''}.`);
-      notes.push('date_joined is the date entered in Scoutbook for this unit; it is typed in by leaders and is not total years in Scouting.');
-    }
-    if (shown.has('swim')) notes.push('swim_level is what Scoutbook holds; without a test date it may never have been tested, and it does not replace a current swim check before aquatics.');
+    if (a.patrol) lead.add('patrol');
+    if (a.joined_from || a.joined_to) lead.add('date joined');
+    if (a.oa_member !== undefined && a.oa_member !== '') lead.add('order of the arrow');
+    if (a.missing) lead.add(ROSTER_ALIAS[String(a.missing).trim().toLowerCase().replace(/_/g, ' ')]);
+    const blank = lib.select('SELECT scout FROM members WHERE date_joined IS NULL ORDER BY CAST(SUBSTR(scout, 2) AS INT)').rows.map((x) => x[0]);
+    if (blank.length) notes.push(`No Date Joined is entered in Scoutbook for ${blank.join(', ')}${a.joined_from || a.joined_to ? ', so they cannot be placed by date and are left out' : ''}.`);
+    notes.push('swim_level is what Scoutbook holds; without a test date it may never have been tested, and it does not replace a current swim check before aquatics.');
+    notes.push('date_joined is the date entered in Scoutbook for this unit; it is typed in by leaders and is not total years in Scouting.');
   }
-  const rest = offered.filter((c) => !shown.has(c));
-  if (rest.length) notes.push(`Columns not in this table (add them with show): ${rest.join(', ')}.`);
-  const cols = Object.entries(ROSTER_COLS).filter(([c]) => shown.has(c)).map(([, sql]) => `, ${sql}`).join('');
+  const offered = Object.keys(ROSTER_COLS).filter((c) => more || c === 'working on');
+  const order = [...offered.filter((c) => lead.has(c)), ...offered.filter((c) => !lead.has(c))];
+  const cols = order.map((c) => `, ${ROSTER_COLS[c]}`).join('');
   const r = lib.select(`SELECT s.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank${cols} FROM scouts s
     LEFT JOIN rank_readiness r ON r.scout = s.scout AND r.is_next_rank = 1${more ? ' LEFT JOIN members m ON m.scout = s.scout' : ''}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY CAST(SUBSTR(s.scout, 2) AS INT)`, params);
-  return { ...r, title: `Troop roster${a.patrol ? ` (patrol: ${a.patrol})` : ''}${a.missing ? ` (no ${a.missing} entered in Scoutbook)` : ''}`, ...(notes.length ? { note: notes.join(' ') } : {}) };
+  const width = (c) => ROSTER_COLS[c].split(/,(?![^(]*\))/).length; // SQL columns in a group (swim: 2, OA: 4)
+  const leadCols = 2 + [...lead].reduce((n, c) => n + width(c), 0);
+  return { ...r, title: `Troop roster${a.patrol ? ` (patrol: ${a.patrol})` : ''}${a.missing ? ` (no ${a.missing} entered in Scoutbook)` : ''}`, lead: leadCols, ...(notes.length ? { note: notes.join(' ') } : {}) };
 }
 
 const MEASURES = { 'camping nights': 'camping_nights', 'camping days': 'camping_days', 'frost points': 'frost_points', 'service hours': 'service_hours', 'conservation hours': 'conservation_hours', 'hiking miles': 'hiking_miles' };
@@ -485,7 +477,9 @@ export function placeResults(reply, results) {
   const table = (r) => {
     if (!r || !r.columns.length) return '';
     if (!r.rows.length) return '_(no rows)_';
-    return [`| ${r.columns.map((c) => esc(c).replace(/_/g, ' ')).join(' | ')} |`, `|${r.columns.map(() => '---').join('|')}|`, ...r.rows.map((row) => `| ${row.map(esc).join(' | ')} |`)].join('\n');
+    // Columns after the first r.lead are marked "---+": the side panel shows them with "Show all columns".
+    const lead = Number.isInteger(r.lead) && r.lead > 0 ? r.lead : r.columns.length;
+    return [`| ${r.columns.map((c) => esc(c).replace(/_/g, ' ')).join(' | ')} |`, `|${r.columns.map((_, k) => (k < lead ? '---' : '---+')).join('|')}|`, ...r.rows.map((row) => `| ${row.map(esc).join(' | ')} |`)].join('\n');
   };
   return String(reply).replace(/\[\[\s*result\s+(\d+)\s*\]\]/gi, (m, n) => { const r = results.get(Number(n)); return r ? `\n${table(r)}\n` : m; });
 }

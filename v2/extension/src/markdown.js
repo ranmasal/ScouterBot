@@ -43,7 +43,7 @@ function inline(doc, text, opts, depth = 0) {
 }
 
 const isRow = (l) => /^\s*\|.*\|\s*$/.test(l);
-const isSeparator = (l) => /^\s*\|(\s*:?-{3,}:?\s*\|)+\s*$/.test(l);
+const isSeparator = (l) => /^\s*\|(\s*:?-{3,}:?\+?\s*\|)+\s*$/.test(l);
 /** Cells of a | row; a \| inside a cell is a literal bar. */
 function cells(l) {
   return l.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, '|').trim());
@@ -92,18 +92,31 @@ export function renderMarkdown(text, { doc = globalThis.document, sources = {} }
     // Table: a | row followed by a |---| separator row. Cells are text only; a wide table scrolls sideways in its box.
     if (isRow(line) && i + 1 < lines.length && isSeparator(lines[i + 1])) {
       const head = cells(line);
+      // A separator cell ending in "+" marks a column shown only after "Show all columns" (placed results, tools.js).
+      const extra = cells(lines[i + 1]).map((c) => c.endsWith('+'));
       const table = doc.createElement('table'), thead = doc.createElement('thead'), tbody = doc.createElement('tbody'), tr = doc.createElement('tr');
-      for (const c of head) { const th = doc.createElement('th'); th.scope = 'col'; append(th, c.replace(/_/g, ' ')); tr.appendChild(th); }
+      head.forEach((c, k) => { const th = doc.createElement('th'); th.scope = 'col'; if (extra[k]) th.className = 'extra'; append(th, c.replace(/_/g, ' ')); tr.appendChild(th); });
       thead.appendChild(tr); table.appendChild(thead);
       i += 2;
       while (i < lines.length && isRow(lines[i])) {
         const row = doc.createElement('tr'), vals = cells(lines[i++]);
-        for (let k = 0; k < head.length; k++) { const td = doc.createElement('td'); append(td, vals[k] ?? ''); row.appendChild(td); }
+        for (let k = 0; k < head.length; k++) { const td = doc.createElement('td'); if (extra[k]) td.className = 'extra'; append(td, vals[k] ?? ''); row.appendChild(td); }
         tbody.appendChild(row);
       }
       table.appendChild(tbody);
       const wrap = doc.createElement('div'); wrap.className = 'table-wrap'; wrap.appendChild(table);
-      frag.appendChild(wrap); continue;
+      frag.appendChild(wrap);
+      const hidden = extra.filter(Boolean).length;
+      if (hidden) {
+        table.className = 'some-columns';
+        const b = doc.createElement('button'); b.type = 'button'; b.className = 'link show-columns';
+        const label = (open) => (open ? 'Show fewer columns' : `Show all ${head.length} columns (${hidden} more)`);
+        b.textContent = label(false);
+        b.setAttribute('aria-expanded', 'false');
+        b.addEventListener('click', () => { const open = table.classList.toggle('some-columns') === false; b.textContent = label(open); b.setAttribute('aria-expanded', String(open)); });
+        frag.appendChild(b);
+      }
+      continue;
     }
     const buf = [];
     while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^\s*(```|~~~)/.test(lines[i]) && !/^\s{0,3}#{1,6}\s/.test(lines[i]) && !/^\s*>/.test(lines[i]) && !ul.test(lines[i]) && !ol.test(lines[i]) && !(isRow(lines[i]) && i + 1 < lines.length && isSeparator(lines[i + 1]))) buf.push(lines[i++]);

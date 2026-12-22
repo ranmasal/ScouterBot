@@ -29,8 +29,14 @@ Two tries of the question: 3 columns once, 12 once. Suspect: the show descriptio
 Tried and UNDONE: show described as "leave out unless the question asks about one; name only that column", "all" no longer
 listed, tool note reworded (Worker b954a520). Live x2 (`20261222-150424`, 413 neurons; 3rd skipped at the cap): both PASS on
 Scouts, but the model still sent show "all" (try 1 then settled on rank + patrol, unasked; try 2 placed 12 columns). Two
-wording attempts failed: reverted, Worker e00f428a = 82c04fad code. Next needs a different approach (leader to choose).
+wording attempts failed: reverted, Worker e00f428a = 82c04fad code. Leader chose a "Show all columns" button over a code check of the question.
 Meter 12-22: 3,450 neurons.
+**DONE (Worker cd404c60):** `show` removed; the model sees every roster column again (this morning's tool text). The leader's
+table starts with code, current rank and the columns of the filters used (patrol, date joined, swim, OA); placeResults marks
+the rest ("---+" in the separator row, `result.lead`) and the side panel hides them behind "Show all N columns (M more)".
+Real Girls data: "First Class" shows scout | current rank, 10 behind the link; "missing date joined" adds date joined.
+No live run: model-facing tool text is as on 12-18; only drawing changed. Other tools (advancement_status, activity_totals,
+counts: current rank, last activity, repeated entries) could use the same `lead`: next, one tool at a time.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
