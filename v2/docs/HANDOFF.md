@@ -37,6 +37,11 @@ the rest ("---+" in the separator row, `result.lead`) and the side panel hides t
 Real Girls data: "First Class" shows scout | current rank, 10 behind the link; "missing date joined" adds date joined.
 No live run: model-facing tool text is as on 12-18; only drawing changed. Other tools (advancement_status, activity_totals,
 counts: current rank, last activity, repeated entries) could use the same `lead`: next, one tool at a time.
+Leader tried it: "vastly better", but the answer showed the roster twice: a table the model typed (every column) above the
+drawn one. Saved runs: 25 of 386 answers end with two tables of the same Scouts, the first a typed copy (comm8, counselor,
+court_of_honor, totin_not...); the "typed" nudge fired in 135. Fix (Worker 6976dcc4): when the reply places a result,
+`withoutTypedTables` removes tables the model typed with Scout rows; tables without Scouts and all text stay. Unit-tested;
+no exact replay (saved runs keep only the placed reply).
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:

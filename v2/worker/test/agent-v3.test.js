@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { endsByAnnouncing, handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows, NARROWABLE3 } from "../src/agent-v3.js";
+import { endsByAnnouncing, handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows, withoutTypedTables, NARROWABLE3 } from "../src/agent-v3.js";
 
 const memStore = () => { const m = new Map(); return {
   getUsage: async (day, keys) => Object.fromEntries(keys.map((k) => [k, m.get(k) || 0])),
@@ -232,4 +232,15 @@ test("v3: a reply that only announces a lookup is never the leader's answer, at 
   const s = await handleAgent3(stuck, body([Q]), "ip");
   assert.match(s.body.reply, /^I could not answer this\./);
   assert.doesNotMatch(s.body.reply, /Let me check/);
+});
+
+test("a table the model typed with Scout rows is removed when the reply places a drawn one; other tables and text stay (leader, 2026-12-22)", () => {
+  const reply = "The Scout holding First Class is:\n\n| Scout | Rank | Patrol |\n|-------|------|--------|\n| S4 | First Class | Fox |\n\n[[result 1]]\n\n| Measure | Meaning |\n|---|---|\n| nights | camping nights |\n\nDone.";
+  const out = withoutTypedTables(reply);
+  assert.doesNotMatch(out, /\| S4 \|/);
+  assert.match(out, /\[\[result 1\]\]/);
+  assert.match(out, /\| nights \| camping nights \|/, "a table with no Scout rows is kept");
+  assert.match(out, /^The Scout holding First Class is:\n\n\[\[result 1\]\]/);
+  assert.match(out, /Done\.$/);
+  assert.equal(withoutTypedTables("No tables here."), "No tables here.");
 });

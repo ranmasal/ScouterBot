@@ -191,6 +191,20 @@ export function typedScoutRows(reply) {
   return String(reply).split("\n").map((l) => l.trim()).filter((l) => /^\|.*\|$/.test(l) && /\bS\d{1,3}\b/.test(l));
 }
 
+/** The reply without the tables the model typed itself with Scout rows. Used only when the reply also places a result:
+ *  the leader's table comes from the records, and a typed copy beside it is a second, unchecked table (leader's screenshot,
+ *  2026-12-22: the roster drawn twice, the typed copy with every column). Other text is kept as written. */
+export function withoutTypedTables(reply) {
+  const lines = String(reply).split("\n"), out = [];
+  for (let i = 0; i < lines.length;) {
+    if (!/^\s*\|.*\|\s*$/.test(lines[i])) { out.push(lines[i++]); continue; }
+    const block = [];
+    while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) block.push(lines[i++]);
+    if (!block.some((l) => /\bS\d{1,3}\b/.test(l))) out.push(...block);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
 /** Current ranks known from this question's results (tables with scout and current_rank columns). */
 function knownRanks(questionMessages) {
   const ranks = new Map();
@@ -350,6 +364,8 @@ export async function handleAgent3(deps, b, ip) {
         const problem = tables.length ? await reviewAnswer(deps, firstUser.content, tables.join("\n\n"), out.text) : null;
         if (problem) { nudge("review", `an independent check of your answer found a problem: ${problem} Fix it (call a tool with settings that keep only the answer, or place a different result). If the check is wrong, give the same answer again.`); continue; }
       }
+      // A drawn table is in the reply: a table the model typed beside it goes (one nudge did not always stop it).
+      if (placed.some((p) => results.has(p))) out.text = withoutTypedTables(out.text);
       const { text } = sanitizeCitations(out.text.replace(/\[\s*source\s+(\d{1,2})\s*\]/gi, "[$1]"), sources.map((x) => x.id));
       const cited = new Set([...text.matchAll(/(?<!\[)\[(\d{1,2})\](?!\])/g)].map((x) => Number(x[1])));
       return { status: 200, body: { reply: text, sources: sources.filter((x) => cited.has(x.id)), added, remainingToday: rl.remaining } };
