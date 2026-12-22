@@ -22,6 +22,10 @@ those the model asks for with `show`; its note names the columns left out (Worke
 "Which patrol is each Scout below First Class in?" (scratch question) FAIL: the model asked for patrol with `show` by itself,
 but its first lookup excluded Tenderfoot and Second Class as if above First Class (rank reading, not the columns) and it
 kept a table it typed next to the placed one. Neurons 12-22: about 2,650.
+Then (leader: "a pointed question gets a pointed answer; a First Class Scout KNOWS they work on Star"): the rank being worked on is
+also opt-in (show: working on); default is code and current rank (Worker 82c04fad). Re-asked live (`20261222-150035`, 144 neurons):
+PASS, but the model passed show = every option incl. "all" (12 columns again) and wrongly said the patrol was not entered.
+Two tries of the question: 3 columns once, 12 once. Suspect: the show description lists every option ending in "all". Not fixed yet.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:

@@ -314,13 +314,14 @@ function patrolScouts(lib, name) {
 }
 
 const ROSTER_COLS = {
+  'working on': "COALESCE(r.rank, '-') AS working_on",
   patrol: 'm.patrol',
   grade: 'm.grade',
   'date joined': 'm.date_joined',
   swim: "CASE WHEN m.swim IS NULL THEN 'none recorded' WHEN m.swim_date IS NULL THEN m.swim || ' (no test date)' ELSE m.swim END AS swim_level, m.swim_date",
   'order of the arrow': "CASE m.oa_member WHEN 1 THEN 'yes' ELSE 'no' END AS order_of_the_arrow, m.oa_ordeal, m.oa_brotherhood, m.oa_vigil",
 };
-const ROSTER_ALIAS = { patrol: 'patrol', grade: 'grade', 'date joined': 'date joined', 'join date': 'date joined', joined: 'date joined', swim: 'swim', 'swim test': 'swim', 'swim level': 'swim', 'swim classification': 'swim', 'order of the arrow': 'order of the arrow', oa: 'order of the arrow' };
+const ROSTER_ALIAS = { 'working on': 'working on', 'next rank': 'working on', 'rank working on': 'working on', patrol: 'patrol', grade: 'grade', 'date joined': 'date joined', 'join date': 'date joined', joined: 'date joined', swim: 'swim', 'swim test': 'swim', 'swim level': 'swim', 'swim classification': 'swim', 'order of the arrow': 'order of the arrow', oa: 'order of the arrow' };
 
 function roster(lib, a = {}) {
   const where = [], params = [], notes = [];
@@ -345,13 +346,15 @@ function roster(lib, a = {}) {
   // Columns: code, current rank and rank being worked on, plus the columns of the filters used and those asked for in
   // "show" (2026-12-22: the leader found 12 columns for "who is First Class" hard to read). The rest are named in the note.
   const shown = new Set();
+  const offered = Object.keys(ROSTER_COLS).filter((c) => more || c === 'working on');
+  for (const w of list(a.show)) {
+    const k = String(w).trim().toLowerCase().replace(/_/g, ' ');
+    if (k === 'all') offered.forEach((c) => shown.add(c));
+    else if (ROSTER_ALIAS[k] && offered.includes(ROSTER_ALIAS[k])) shown.add(ROSTER_ALIAS[k]);
+    else if (ROSTER_ALIAS[k]) return notAdded('Scout/Members Export');
+    else if (k) return { refuse: `"${w}" is not a column of this tool. Use one or more of: ${Object.keys(ROSTER_COLS).join(', ')}, or all.` };
+  }
   if (more) {
-    for (const w of list(a.show)) {
-      const k = String(w).trim().toLowerCase().replace(/_/g, ' ');
-      if (k === 'all') Object.keys(ROSTER_COLS).forEach((c) => shown.add(c));
-      else if (ROSTER_ALIAS[k]) shown.add(ROSTER_ALIAS[k]);
-      else if (k) return { refuse: `"${w}" is not a column of this tool. Use one or more of: ${Object.keys(ROSTER_COLS).join(', ')}, or all.` };
-    }
     if (a.patrol) shown.add('patrol');
     if (a.joined_from || a.joined_to) shown.add('date joined');
     if (a.oa_member !== undefined && a.oa_member !== '') shown.add('order of the arrow');
@@ -362,11 +365,11 @@ function roster(lib, a = {}) {
       notes.push('date_joined is the date entered in Scoutbook for this unit; it is typed in by leaders and is not total years in Scouting.');
     }
     if (shown.has('swim')) notes.push('swim_level is what Scoutbook holds; without a test date it may never have been tested, and it does not replace a current swim check before aquatics.');
-    const rest = Object.keys(ROSTER_COLS).filter((c) => !shown.has(c));
-    if (rest.length) notes.push(`Columns not in this table (add them with show): ${rest.join(', ')}.`);
-  } else if (list(a.show).length) return notAdded('Scout/Members Export');
+  }
+  const rest = offered.filter((c) => !shown.has(c));
+  if (rest.length) notes.push(`Columns not in this table (add them with show): ${rest.join(', ')}.`);
   const cols = Object.entries(ROSTER_COLS).filter(([c]) => shown.has(c)).map(([, sql]) => `, ${sql}`).join('');
-  const r = lib.select(`SELECT s.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank, COALESCE(r.rank, '-') AS working_on${cols} FROM scouts s
+  const r = lib.select(`SELECT s.scout, COALESCE(s.current_rank, 'no rank yet') AS current_rank${cols} FROM scouts s
     LEFT JOIN rank_readiness r ON r.scout = s.scout AND r.is_next_rank = 1${more ? ' LEFT JOIN members m ON m.scout = s.scout' : ''}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY CAST(SUBSTR(s.scout, 2) AS INT)`, params);
   return { ...r, title: `Troop roster${a.patrol ? ` (patrol: ${a.patrol})` : ''}${a.missing ? ` (no ${a.missing} entered in Scoutbook)` : ''}`, ...(notes.length ? { note: notes.join(' ') } : {}) };
 }
