@@ -42,6 +42,13 @@ function inline(doc, text, opts, depth = 0) {
   return out;
 }
 
+const isRow = (l) => /^\s*\|.*\|\s*$/.test(l);
+const isSeparator = (l) => /^\s*\|(\s*:?-{3,}:?\s*\|)+\s*$/.test(l);
+/** Cells of a | row; a \| inside a cell is a literal bar. */
+function cells(l) {
+  return l.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, '|').trim());
+}
+
 /**
  * @param text    markdown from the model (untrusted)
  * @param opts    {doc, sources: {[id]: {url,title}}}
@@ -82,8 +89,24 @@ export function renderMarkdown(text, { doc = globalThis.document, sources = {} }
       frag.appendChild(list); continue;
     }
     if (/^\s*([-*_])\1{2,}\s*$/.test(line)) { frag.appendChild(doc.createElement('hr')); i++; continue; }
+    // Table: a | row followed by a |---| separator row. Cells are text only; a wide table scrolls sideways in its box.
+    if (isRow(line) && i + 1 < lines.length && isSeparator(lines[i + 1])) {
+      const head = cells(line);
+      const table = doc.createElement('table'), thead = doc.createElement('thead'), tbody = doc.createElement('tbody'), tr = doc.createElement('tr');
+      for (const c of head) { const th = doc.createElement('th'); th.scope = 'col'; append(th, c.replace(/_/g, ' ')); tr.appendChild(th); }
+      thead.appendChild(tr); table.appendChild(thead);
+      i += 2;
+      while (i < lines.length && isRow(lines[i])) {
+        const row = doc.createElement('tr'), vals = cells(lines[i++]);
+        for (let k = 0; k < head.length; k++) { const td = doc.createElement('td'); append(td, vals[k] ?? ''); row.appendChild(td); }
+        tbody.appendChild(row);
+      }
+      table.appendChild(tbody);
+      const wrap = doc.createElement('div'); wrap.className = 'table-wrap'; wrap.appendChild(table);
+      frag.appendChild(wrap); continue;
+    }
     const buf = [];
-    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^\s*(```|~~~)/.test(lines[i]) && !/^\s{0,3}#{1,6}\s/.test(lines[i]) && !/^\s*>/.test(lines[i]) && !ul.test(lines[i]) && !ol.test(lines[i])) buf.push(lines[i++]);
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^\s*(```|~~~)/.test(lines[i]) && !/^\s{0,3}#{1,6}\s/.test(lines[i]) && !/^\s*>/.test(lines[i]) && !ul.test(lines[i]) && !ol.test(lines[i]) && !(isRow(lines[i]) && i + 1 < lines.length && isSeparator(lines[i + 1]))) buf.push(lines[i++]);
     const p = doc.createElement('p');
     buf.forEach((b, k) => { if (k) p.appendChild(doc.createElement('br')); append(p, b); });
     frag.appendChild(p);

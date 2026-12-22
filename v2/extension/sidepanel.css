@@ -53,6 +53,12 @@ dialog::backdrop { background:rgba(0,0,0,.45); }
 mark.flag { background: #ffd54a; color: #000; cursor: pointer; border-radius: 2px; outline: 1px dashed #b26a00; }
 #pv-json { white-space: pre-wrap; word-break: break-word; max-height: 50vh; overflow: auto; }
 
-.typed-note { border-left: 3px solid #b26a00; padding-left: .5rem; }
+.typed-note { border-left: 3px solid #b26a00; padding-left: .5rem; cursor: pointer; }
+.typed-note.collapsed { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-bot .table-wrap { overflow-x: auto; margin: 0 0 8px; }
+.msg-bot table { border-collapse: collapse; font-size: 12.5px; }
+.msg-bot th, .msg-bot td { border: 1px solid var(--line); padding: 3px 6px; text-align: left; vertical-align: top; white-space: nowrap; }
+.msg-bot th { background: var(--code); font-weight: 600; }
+.msg-bot tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--bubble) 70%, var(--bg)); }
 .feedback { display:flex; align-items:center; gap:6px; margin-top:6px; font-size:12px; color:var(--muted); }
 .feedback button { padding:2px 6px; font-size:14px; line-height:1; }

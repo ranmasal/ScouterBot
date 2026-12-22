@@ -585,8 +585,11 @@ async function init() {
   $('form-chat').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const t = $('input').value.trim();
-    if (t && !state.busy) send(t);
+    if (t && !state.busy) { $('typed-note').classList.add('collapsed'); send(t); }
   });
+  // The note about names shrinks to one line after the first question (it took space under every answer); a click opens it.
+  $('typed-note').title = 'Click to show or hide the full note';
+  $('typed-note').addEventListener('click', () => $('typed-note').classList.toggle('collapsed'));
   $('input').addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $('form-chat').requestSubmit(); } });
   show(state.cfg.backendUrl ? 'chat' : 'setup');
 }
