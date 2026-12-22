@@ -42,6 +42,16 @@ drawn one. Saved runs: 25 of 386 answers end with two tables of the same Scouts,
 court_of_honor, totin_not...); the "typed" nudge fired in 135. Fix (Worker 6976dcc4): when the reply places a result,
 `withoutTypedTables` removes tables the model typed with Scout rows; tables without Scouts and all text stay. Unit-tested;
 no exact replay (saved runs keep only the placed reply).
+Leader: right answer, but "What I could not check: the records do not include the Scout's name or patrol". Saved runs: 57/386
+answers carry a "could not check" note, many false (no board of review status, no requirements done, Approved reversed);
+3 say no names; 2 echo the instructions' "personal details". Fix (one change, Worker 54857a3f): the AI is told the leader sees
+names in place of codes; the records are the Advancements Export plus the reports the session has (was "advancement export only
+... personal details"); guardrail: say the records do not hold something only when a tool said so for this question.
+Live (leader's yes, ~2,050): Boys 6 questions x2 (`20261222-155545`) + First Class x2 Girls (`-155742`): 7/7 PASS; limit notes
+1 of 7 (ready_bor: "records do not show" the Scoutmaster conference: false, rank_progress has it); before on the same 6: 9/18
+(12-17), 1/12 (12-18): noise-level. BUT eagle_req_not_started cost 1,305 neurons: a result cut short for length (12 rows) made
+the model fetch badge by badge (29 calls); before it used another tool, 1-3 calls. Cause not separated (one answer); the cap
+then skipped 7 of the 12 Boys answers. Kept, pending the leader. Meter 12-22: 5,848.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
