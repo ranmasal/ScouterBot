@@ -26,6 +26,11 @@ Then (leader: "a pointed question gets a pointed answer; a First Class Scout KNO
 also opt-in (show: working on); default is code and current rank (Worker 82c04fad). Re-asked live (`20261222-150035`, 144 neurons):
 PASS, but the model passed show = every option incl. "all" (12 columns again) and wrongly said the patrol was not entered.
 Two tries of the question: 3 columns once, 12 once. Suspect: the show description lists every option ending in "all". Not fixed yet.
+Tried and UNDONE: show described as "leave out unless the question asks about one; name only that column", "all" no longer
+listed, tool note reworded (Worker b954a520). Live x2 (`20261222-150424`, 413 neurons; 3rd skipped at the cap): both PASS on
+Scouts, but the model still sent show "all" (try 1 then settled on rank + patrol, unasked; try 2 placed 12 columns). Two
+wording attempts failed: reverted, Worker e00f428a = 82c04fad code. Next needs a different approach (leader to choose).
+Meter 12-22: 3,450 neurons.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
