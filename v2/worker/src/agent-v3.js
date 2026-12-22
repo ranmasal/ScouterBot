@@ -187,6 +187,15 @@ export function ungroundedScouts(reply, questionMessages) {
   return [...new Set(prose.match(/\bS\d{1,3}\b/g) || [])].filter((c) => !seen.has(c));
 }
 
+/** Sentences saying the records (data, export, reports) do not show, track or hold something, or that the model could not
+ *  check something. Table rows are left out. Leader, 2026-12-22: "the records do not include the Scout's name or patrol";
+ *  saved runs: many such sentences are false (the records do hold the Scoutmaster conference, each requirement...). */
+const LIMIT_CLAIM = /\b(records?|data|export|reports?)\b[^.!?\n]{0,60}\b(do(?:es)?n['’]t|do(?:es)? not|cannot|can['’]t|never)\s+(show|track|include|hold|contain|have|list|record|tell|say|indicate)\b|\b(?:I|we)\s+(?:could not|couldn['’]t|cannot|can['’]t)\s+(?:check|verify|confirm|tell|see)\b/i;
+export function limitClaims(reply) {
+  return String(reply).split("\n").filter((l) => !/^\s*\|/.test(l)).join("\n")
+    .split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter((x) => LIMIT_CLAIM.test(x));
+}
+
 /** Markdown table rows the model typed that name a Scout code (placed [[result n]] tables are drawn later, so never match). */
 export function typedScoutRows(reply) {
   return String(reply).split("\n").map((l) => l.trim()).filter((l) => /^\|.*\|$/.test(l) && /\bS\d{1,3}\b/.test(l));
@@ -347,6 +356,17 @@ export async function handleAgent3(deps, b, ip) {
       const typed = typedScoutRows(out.text);
       if (spare && typed.length && results.size && !nudged.has("typed")) {
         nudge("typed", `your reply has a table you typed yourself with Scout rows (${typed.slice(0, 3).map((r) => `"${r.slice(0, 60)}"`).join("; ")}). Tables of Scouts are drawn from the records: take your table out and place [[result n]] instead (available: ${[...results].join(", ")}).${narrowable ? " If no result holds exactly the answer, call the tool again with the settings that keep only the answer (${its})." : ""}`); continue;
+      }
+      // "The records do not show X" or "I could not check X", on a unit answer: it must come from a tool. Once per question,
+      // found in the conversation (nudged resets every round trip). Not for policy answers, and not when a tool itself said a
+      // report is missing (that limit is real and the leader should hear it).
+      const claims = limitClaims(out.text.replace(/\[\[\s*result\s+\d+\s*\]\]/gi, " "));
+      const toolMsgs = q.filter((m) => m.role === "tool");
+      const policy = toolMsgs.some((m) => /^(search_official_guides|get_official_requirements)$/.test(String(m.name || "")));
+      const reportMissing = toolMsgs.some((m) => /has not been added in this session|unless the leader adds/i.test(String(m.content)));
+      const limitAsked = q.some((m) => m.role === "user" && String(m.content).startsWith("(ScouterBot check: you wrote that the records"));
+      if (spare && claims.length && results.size && !policy && !reportMissing && !limitAsked) {
+        nudge("limits", `you wrote that the records do not hold or show something, or that you could not check it: ${claims.slice(0, 2).map((c) => `"${c.slice(0, 160)}"`).join("; ")}. Keep such a sentence only if a tool result for this question says so. Otherwise look it up with the unit tools (they hold every rank requirement, the Scoutmaster conference and board of review, every merit badge and award status), or take the sentence out.`); continue;
       }
       const missing = placed.filter((p) => !results.has(p));
       if (spare && missing.length && !nudged.has("missing")) { nudge("missing", `there is no result ${missing.join(", ")} for this question; use one of: ${[...results].join(", ") || "none (look it up first)"}.`); continue; }

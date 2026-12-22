@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { endsByAnnouncing, handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows, withoutTypedTables, NARROWABLE3 } from "../src/agent-v3.js";
+import { endsByAnnouncing, handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows, withoutTypedTables, limitClaims, NARROWABLE3 } from "../src/agent-v3.js";
 
 const memStore = () => { const m = new Map(); return {
   getUsage: async (day, keys) => Object.fromEntries(keys.map((k) => [k, m.get(k) || 0])),
@@ -243,4 +243,23 @@ test("a table the model typed with Scout rows is removed when the reply places a
   assert.match(out, /^The Scout holding First Class is:\n\n\[\[result 1\]\]/);
   assert.match(out, /Done\.$/);
   assert.equal(withoutTypedTables("No tables here."), "No tables here.");
+});
+
+test("v3: \"the records do not show X\" on a unit answer is sent back once, unless a tool said a report is missing (leader, 2026-12-22)", async () => {
+  assert.deepEqual(limitClaims("[[result 1]]\n**What I could not check:** The records do not track the Scoutmaster conference."), ["**What I could not check:** The records do not track the Scoutmaster conference."]);
+  assert.deepEqual(limitClaims("I could not verify if S3 had a board of review."), ["I could not verify if S3 had a board of review."]);
+  assert.deepEqual(limitClaims("No Scouts are ready.\n| S2 | records do not show |\n[[result 1]]"), [], "table rows and plain answers are not claims");
+  const claim = "[[result 1]]\n\nThe records do not show the Scout's patrol.";
+  const d = deps([say(claim), say("[[result 1]]")]);
+  const r = await handleAgent3(d, body([Q, asked, result]), "ip");
+  assert.match(d.seen[1].messages.at(-1).content, /you wrote that the records do not hold or show something.*Scout's patrol/);
+  assert.equal(r.body.reply, "[[result 1]]");
+  const twice = deps([say(claim), say(claim)]);
+  const r2 = await handleAgent3(twice, body([Q, asked, result]), "ip");
+  assert.equal(twice.seen.length, 2, "sent back once only");
+  assert.match(r2.body.reply, /do not show the Scout's patrol/, "after one try the answer goes through as written");
+  const missing = { ...result, content: "Not run: this needs Scoutbook's Scout/Members Export, which has not been added in this session." };
+  const d3 = deps([say("The records do not show patrols: the Scout/Members Export has not been added.")]);
+  await handleAgent3(d3, body([Q, asked, missing]), "ip");
+  assert.equal(d3.seen.length, 1, "a real missing report is the leader's to hear");
 });
