@@ -52,6 +52,13 @@ Live (leader's yes, ~2,050): Boys 6 questions x2 (`20261222-155545`) + First Cla
 (12-17), 1/12 (12-18): noise-level. BUT eagle_req_not_started cost 1,305 neurons: a result cut short for length (12 rows) made
 the model fetch badge by badge (29 calls); before it used another tool, 1-3 calls. Cause not separated (one answer); the cap
 then skipped 7 of the 12 Boys answers. Kept, pending the leader. Meter 12-22: 5,848.
+Finished (leader's yes, ~1,000): the 6 Boys questions once more (`20261222-160304`, `-160402`, 1,118 neurons): 6/6 PASS, normal
+cost (eagle_req_not_started 2 calls, 261 neurons: the 1,305 was a one-off). Limit notes 3 of 6: ready_bor again "the records do
+not track" the Scoutmaster conference (false), eagle_req_not_started "only show which are started" (false), closest_not_life
+"no attendance or dues" (true, unasked). After the change on the 6 Boys questions: notes in 4 of 11 answers (before 10 of 30):
+**the guardrail line did not reduce false "records do not ..." claims.** First Class: 0 of 2 (before 1 of 2). Kept for the two
+factual corrections (names shown in place of codes; current report list). Next, a different approach: a check in code on
+"records do not show/track/include X" sentences. All 13 answers after the change PASS. Meter 12-22: 6,983.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
