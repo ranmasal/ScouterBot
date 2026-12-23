@@ -107,12 +107,14 @@ since 12-08 (not 21: two of the 8 stopped at 20 rows and left out the last Scout
 Girls export the self-test still flags "skips-one" for this question (known since 12-18: too few Scouts), so skip it there.
 Seen while re-scoring, from the 12-18 grader changes, not this one: 12-11 eagle_req_not_started r1 now PASS, 12-17 ready_bor r1 now FAIL.
 
-**POLICY, 2026-12-23. BUILT, NOT DEPLOYED (live Worker is c7e0e922):** the texting policy IS in the index (Guide to Safe Scouting, Adult
+**POLICY, 2026-12-23. LIVE (Worker c2fd6bda):** the texting policy IS in the index (Guide to Safe Scouting, Adult
 Supervision). Cause of the misses: the AI rewords the question ("private text message Scout communication") and the keyword search then
 returns only merit badge pages; with the leader's own words the policy is the first keyword hit (checked read-only in D1, 4 rewordings from saved runs).
 18 saved answers since 12-08: searched in the leader's words 4/4 PASS, reworded 4/10, no search 0/4. Fix (`searchGuides`, agent-v3.js): the first guide
-search of a question also searches the leader's own words; the lists take turns, leader's first, up to 6 passages. Worker 128/128. Next (needs a
-yes, ~600 neurons): deploy, texting x6. Separate, not touched: answers that never search (the "look" check skips replies under 300
+search of a question also searches the leader's own words; the lists take turns, leader's first, up to 6 passages. Worker 128/128. TESTED AND KEPT: texting 4/4 PASS
+(runs `20261223-142632`, `-142636`, ~455 neurons; tries 5 and 6 not run, the cap stopped them). The AI reworded the search in all 4, and the
+Youth Protection rule was passage 1 each time; every answer cites it. Before, reworded searches: 4/10. In 3 of 4 the AI first answered
+without a lookup and the "look" check sent it back. Meter 12-23: 5,260. Separate, not touched: answers that never search (the "look" check skips replies under 300
 characters), and eagle_bor, which reads the unit records and almost never the guides, so this fix does not reach it.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
