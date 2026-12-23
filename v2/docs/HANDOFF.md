@@ -115,14 +115,21 @@ search of a question also searches the leader's own words; the lists take turns,
 (runs `20261223-142632`, `-142636`, ~455 neurons; tries 5 and 6 not run, the cap stopped them). The AI reworded the search in all 4, and the
 Youth Protection rule was passage 1 each time; every answer cites it. Before, reworded searches: 4/10. In 3 of 4 the AI first answered
 without a lookup and the "look" check sent it back. Meter 12-23: 5,260.
-**EAGLE, BUILT 2026-12-23 (extension only, NOT tested live):** eagle_bor reads the unit records and hardly ever the guides; 6 of 13 saved answers since 12-11
+**EAGLE, BUILT 2026-12-23 (extension only):** eagle_bor reads the unit records and hardly ever the guides; 6 of 13 saved answers since 12-11
 never mention the council. Now every lookup that asks for or shows the Eagle rank carries the leader's rule (`EAGLE_NOTE`, tools.js):
 advancement_status, requirement_status, eagle_progress, rank_progress (Eagle rows, or next_step board of review), and raw queries on item/rank Eagle.
 Replay of saved lookups: 15 of 16 eagle_bor answers would have had it (the other only looked at awards). It also reaches ready_bor and
 eagle_req_not_started: watch those for needless council remarks. **Also fixed:** requirement_status for a rank by another name ("Life Scout",
 "Tenderfoot rank", "Eagle Scout") said the rank has no official list "(retired or discontinued)" and left out requirements not done; it now
-gives the same rows as the plain name. Extension 117/117, Worker 128/128, tools-check both troops, selftest. Next (needs a yes, ~1,100 neurons):
-eagle_bor x4 and ready_bor x2. Separate, not touched: answers that never search (the "look" check skips replies under 300
+gives the same rows as the plain name. Extension 117/117, Worker 128/128, tools-check both troops, selftest. LIVE 2026-12-23 (runs `20261223-143145`, `-143148`, ~600
+neurons): graded eagle_bor 3/4, ready_bor 1/1 (no council remark; the cap stopped the second). **Read, only 1 of the 4 Eagle answers is good (r2):**
+r1 said 26 boards wait for approval and to click Approve; r3 right on policy but "no Scouts have Eagle" (one does); r4 gave steps to record
+the Eagle board in Scoutbook, then the council. The grader passed r3 and r4. Cause: only r3's lookup carried the rule.
+**FIXED after it, NOT tested live:** (1) "Eagle board of review" was silently answered with the whole Eagle rank; it now says so and carries
+the rule; (2) an empty result's "without status: 26 row(s)" was read as the answer: it now says those rows do not fit; (3) a raw query
+for "Eagle Scout" (records: "Eagle") gave 0 rows when both queries were the same: the name check now comes first; (4) raw queries on a
+board column carry the rule. Replay: all 4 lookups now have it, 19 of 20 saved eagle_bor answers. Next (needs a yes, ~700): eagle_bor x4, and
+READ each answer. If it still fails, put the fact in the Worker's instructions. Meter 12-23: 5,862. Separate, not touched: answers that never search (the "look" check skips replies under 300
 characters), and eagle_bor, which reads the unit records and almost never the guides, so this fix does not reach it.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit

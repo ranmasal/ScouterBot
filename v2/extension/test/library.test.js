@@ -124,6 +124,14 @@ test('rank_readiness: conference vs board readiness from approved requirements o
   assert.ok(says('rank_progress', { next_step: 'board of review' }), 'the Eagle board is not in this list');
   assert.ok(says('query_unit_data', { sql: "SELECT scout, status FROM item_progress WHERE item = 'Eagle'" }));
   assert.ok(says('query_unit_data', { sql_a: "SELECT scout FROM earned WHERE LOWER(item) LIKE '%eagle scout%'", sql_b: "SELECT DISTINCT scout FROM earned WHERE item = 'Eagle'" }));
+  // The four lookups of the live test of 2026-12-23: three of them missed the rule.
+  const asked = t.run('advancement_status', { item: 'Eagle board of review', status: 'completed' });
+  assert.match(asked, /go through the council/); assert.match(asked, /Nothing in the records is named "Eagle board of review"/); assert.match(asked, /do not fit what was asked/);
+  assert.ok(says('query_unit_data', { sql: "SELECT scout, board FROM rank_readiness WHERE board = 'completed'" }));
+  assert.doesNotMatch(t.run('advancement_status', { item: 'Camping merit badge' }), /Nothing in the records is named/);
+  const twice = "SELECT scout FROM earned WHERE category = 'rank' AND item = 'Eagle Scout'";
+  assert.match(t.run('query_unit_data', { sql_a: twice, sql_b: twice }), /the records call "Eagle Scout" "Eagle"/);
+  assert.match(t.run('query_unit_data', { sql: twice }), /the records call "Eagle Scout" "Eagle"/);
   for (const [name, args] of [['advancement_status', { item: 'Star' }], ['advancement_status', { category: 'award' }], ['troop_roster', {}], ['rank_progress', {}], ['requirement_status', { item: 'Life' }],
     ['query_unit_data', { sql: "SELECT scout FROM scouts WHERE current_rank = 'Eagle'" }], ['query_unit_data', { sql: "SELECT scout FROM item_progress WHERE item = 'Camping' AND scout NOT IN (SELECT scout FROM scouts WHERE current_rank = 'Eagle')" }]]) assert.ok(!says(name, args), `${name} ${JSON.stringify(args)}`);
   // A rank by another name is still the rank, never "retired" (2026-12-23).

@@ -58,7 +58,7 @@ export const showsEagle = (columns, rows) => {
 /** Match the leader's spelling of an item to the names in the records (all versions share one name). */
 export function findItem(lib, name, category) {
   // "Eagle Scout" is the rank the records call "Eagle" (same for every rank).
-  const asRank = RANKS.find((r) => String(name || '').trim().toLowerCase() === `${r.toLowerCase()} scout`);
+  const asRank = rankNamed(name);
   if (asRank) name = asRank;
   const cat = CATEGORY[String(category || '').toLowerCase()] || null;
   const found = findIn(lib, name, cat);
@@ -82,6 +82,11 @@ function findIn(lib, name, cat) {
   const base = (i) => itemKey(String(i).replace(/\([^)]*\)/g, ' ').replace(/\bretired\b.*$/i, ' '));
   if (near.length > 1 && new Set(near.map(([c, i]) => `${c}|${base(i)}`)).size === 1)
     return { matches: near, versions: `"${name}" has ${near.length} versions in the records, all included (each row names its version): ${near.map(([, i]) => i).join('; ')}.` };
+  // More was asked than the item: "Eagle board of review" was answered with the whole Eagle rank, unsaid, and the AI
+  // told the leader 26 boards were waiting for approval (live 2026-12-23).
+  // ("Camping merit badge" asks for nothing more than Camping.)
+  if (near.length === 1 && want.startsWith(`${itemKey(near[0][1])} `) && !/^(merit badge|mb|badge|award|pin|patch|rank)s?$/.test(want.slice(itemKey(near[0][1]).length + 1)))
+    return { matches: near, versions: `Nothing in the records is named "${name}"; this is each Scout's status on "${near[0][1]}" as a whole. One requirement of it is in requirement_status.` };
   return { matches: near.length === 1 ? near : [], candidates: near.slice(0, 8).map(([c, i]) => `${i} (${c.replace('_', ' ')})`) };
 }
 
@@ -470,14 +475,14 @@ export function runUnitTool(lib, name, args, n) {
   const result = run(a);
   if (result.refuse) return { n: n - 1, result: null, text: `Not run: ${result.refuse}` };
   // Asked for, or shown: the Eagle rank comes with the leader's rule, also when no row matched.
-  if (name === 'eagle_progress' || rankNamed(a.item) === 'Eagle' || String(a.next_step || '').toLowerCase() === 'board of review' || showsEagle(result.columns, result.rows))
+  if (name === 'eagle_progress' || [a.item, ...list(a.items)].some((x) => /\beagle\b(?!.*\bpalm)/i.test(String(x || ''))) || String(a.next_step || '').toLowerCase() === 'board of review' || showsEagle(result.columns, result.rows))
     result.note = `${result.note ? `${result.note} ` : ''}${EAGLE_NOTE}`;
   const scope = scopeOf(name, a);
   if (scope) result.title = `${result.title || name}; ${scope}`;
   if (!result.rows.length && result.columns.length) {
     const without = NARROWING.filter((k) => a[k] !== undefined && a[k] !== '' && a[k] !== false)
       .map((k) => { const x = { ...a }; delete x[k]; return `without ${k} (${JSON.stringify(a[k])}): ${run(x).rows.length} row(s)`; });
-    if (without.length) result.note = `${result.note ? `${result.note} ` : ''}No rows match all these settings together. Each setting left out in turn: ${without.join('; ')}.`;
+    if (without.length) result.note = `${result.note ? `${result.note} ` : ''}No rows match all these settings together: nobody in the records fits what was asked. To show which setting empties it, each was left out in turn (those rows do not fit what was asked; never report them as the answer): ${without.join('; ')}.`;
   }
   const head = `RESULT ${n}: ${result.title || name} (${result.rows.length} row(s))`;
   let shown = 0, chars = 0;
