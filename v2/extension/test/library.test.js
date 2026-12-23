@@ -101,6 +101,22 @@ test('rank_readiness: conference vs board readiness from approved requirements o
   const r = lib.query("SELECT open_before_final, conference, board, is_next_rank FROM rank_readiness WHERE scout = 'S1' AND rank = 'Tenderfoot'");
   assert.match(r, /\n0\tnot recorded\tnot recorded\t1$/, r);
   assert.match(lib.query("SELECT next_step FROM rank_readiness WHERE scout = 'S1' AND rank = 'Tenderfoot'"), /\nscoutmaster conference$/);
+  // The tool says it too, so the model never has to claim it could not check the conference (live 2026-12-23).
+  const { unitTools3 } = await import('../src/agent-loop.js');
+  const reqs = RANK_REQS['Tenderfoot Rank Requirements'].reqs;
+  const conf = reqs.find((q) => /conference/i.test(q.short)).n, board = reqs.find((q) => /board/i.test(q.short)).n;
+  const ask = (extra) => { lib.loadAdvancements([...rows, ...extra].join('\n')); const t = unitTools3(lib); return [t.run('rank_progress', {}), t]; };
+  const row = (n, ok) => `1,Alex,Avery,Tenderfoot Rank Requirements,${n},2022,03/05/2025,${ok},False`;
+  const last = (text) => text.split('\n').find((l) => l.startsWith('S1\t')).split('\t').slice(-3);
+  assert.deepEqual(last(ask([])[0]), ['scoutmaster conference', 'not done', 'not done']);
+  const [text, t] = ask([row(conf, 'True')]);
+  assert.deepEqual(last(text), ['board of review', 'approved', 'not done']);
+  assert.match(text, /scoutmaster_conference\tboard_of_review/);
+  assert.doesNotMatch(text, /council/, 'the council note is for Eagle only');
+  const shown = t.place('[[result 1]]').split('\n').find((l) => /^\|-/.test(l));
+  assert.equal((shown.match(/---\+/g) || []).length, 2, 'the two new columns open with "Show all columns"');
+  const waiting = last(ask([row(conf, 'True'), row(board, 'False')])[0]);
+  assert.equal(waiting[0], 'board of review'); assert.match(waiting[2], /awaiting approval/);
 });
 
 test('requirement_progress: official merit badge requirements for badges in progress, incl. not recorded', { skip: !existsSync(vendor) }, async () => {

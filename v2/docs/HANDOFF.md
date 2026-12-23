@@ -83,6 +83,12 @@ in all 3 with the right names (with the garbled text, 12-18 to 12-23: 3 of 5 pas
 repeated the same call and listed all 20 Scouts. Kept because it is a plain bug, not because of a measured gain.
 Limit notes in 3 of these 6 answers. Two say the Scoutmaster conference cannot be checked, though "next step: board of review"
 means it is approved. Different approach to try next: have the tool result itself say so. Meter 12-23: 3,250.
+**BUILT 2026-12-23 (extension only, no Worker change; NOT tested live):** rank_progress now also returns `scoutmaster_conference` and
+`board_of_review` (approved / completed, awaiting approval / not done; "none for this rank" for Scout), plus a note about the council when
+an Eagle row is listed. The leader's table still starts with the same 8 columns; the two new ones open with "Show all 10 columns". Free
+checks: extension 117/117, Worker 127/127, tools-check exact on both troops, selftest; the new columns match the requirement rows for
+all 25 + 7 Scouts. The leader must reload the extension. Next (needs a yes, ~1,200 neurons): ready_bor and closest_not_life x3, count
+notes that say the conference cannot be checked (today before the change: 2 of 6).
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:

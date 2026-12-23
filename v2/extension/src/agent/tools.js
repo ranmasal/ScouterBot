@@ -203,8 +203,13 @@ function requirementStatus(lib, a) {
     note: `${f.versions ? `${f.versions} ` : ''}Only Scouts who have started ${named} are listed${notStarted ? `; ${notStarted} Scout(s) have not started it at all` : ''}.` };
 }
 
-/** Each Scout's next rank: what is approved, awaiting approval and left, steps left, percent, next step. */
+/**
+ * Each Scout's next rank: what is approved, awaiting approval and left, steps left, percent, next step, and the status of
+ * the conference and the board. Those two were not in the result, so the model told leaders it could not check them
+ * (live 2026-12-22 and -23). The leader's table opens them with "Show all columns" (lead: the first 8 columns).
+ */
 function rankProgress(lib, a) {
+  const words = (col) => `CASE ${col} ${Object.entries(REQ_WORDS).map(([k, v]) => `WHEN '${k}' THEN '${v}'`).join(' ')} ELSE ${col} END`;
   const where = ['r.is_next_rank = 1'], params = [];
   const ns = String(a.next_step || '').toLowerCase();
   if (ns) { where.push('r.next_step = ?'); params.push(ns); }
@@ -219,10 +224,12 @@ function rankProgress(lib, a) {
   const order = /step/i.test(a.order_by || '') ? '(r.requirements - r.approved) ASC, r.pct_approved DESC' : /percent|pct/i.test(a.order_by || '') ? 'r.pct_approved DESC, (r.requirements - r.approved) ASC' : 'CAST(SUBSTR(r.scout, 2) AS INT)';
   const limit = Number(a.limit) > 0 ? ` LIMIT ${Math.min(200, Math.floor(Number(a.limit)))}` : '';
   const r = lib.select(`SELECT r.scout, COALESCE(r.current_rank, 'no rank yet') AS current_rank, r.rank AS working_on, r.approved, r.completed AS awaiting_approval,
-      r.requirements - r.approved AS steps_left, r.pct_approved AS percent_approved, r.next_step
+      r.requirements - r.approved AS steps_left, r.pct_approved AS percent_approved, r.next_step,
+      ${words('r.conference')} AS scoutmaster_conference, COALESCE(${words('r.board')}, 'none for this rank') AS board_of_review
     FROM rank_readiness r WHERE ${where.join(' AND ')} ORDER BY ${order}${limit}`, params);
-  return { ...r, title: `Progress toward next rank${ns ? ` (next step: ${ns})` : ''}`,
-    note: 'steps_left counts every requirement not yet approved, including the Scoutmaster conference and board of review. percent_approved counts approved requirements only (completed = awaiting approval does not count).' };
+  const eagle = r.rows.some((x) => x[2] === 'Eagle');
+  return { ...r, lead: 8, title: `Progress toward next rank${ns ? ` (next step: ${ns})` : ''}`,
+    note: `steps_left counts every requirement not yet approved, including the Scoutmaster conference and board of review. percent_approved counts approved requirements only (completed = awaiting approval does not count). scoutmaster_conference and board_of_review give their status for the rank being worked on.${eagle ? ' Eagle: the board of review and the approval go through the council (Eagle Scout Application), not Scoutbook.' : ''}` };
 }
 
 /** What to buy for a Court of Honor, by the leader's rules (2026-12-07). */
