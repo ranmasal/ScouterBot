@@ -145,7 +145,7 @@ the 101 checked answers that end with a table, its Scouts were already in a resu
 many rows, gets that table placed by code, with no extra round; anything less certain is still sent back. Tried on the finished tables of 116
 saved replies: placed 103, always the same rows, none wrong (the AI's own rejected drafts are not saved, so this is a stand-in). Two old
 tests now use a reply naming only one of the Scouts, since the exact case no longer needs a check. Worker 129/129. WATCH: closest_not_life may place
-the full list more often; sorted by percent it still fails. **Next (needs a yes, new day, ~1,300):** deploy; ready_bor, first_class or pct50,
+the full list more often; sorted by percent it still fails. **Next (APPROVED by the leader for 2026-12-24, one deploy, at most ~1,300 neurons, run when they say they are at the computer; not scheduled):** check the meter, deploy; ready_bor, first_class or pct50,
 comm8, closest_not_life x2; compare neurons and repeats. Not covered: two identical raw queries (15 times in 9 answers; the 378-neuron one). Separate, not touched: answers that never search (the "look" check skips replies under 300
 characters), and eagle_bor, which reads the unit records and almost never the guides, so this fix does not reach it.
 
