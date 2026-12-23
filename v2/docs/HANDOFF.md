@@ -133,8 +133,12 @@ board column carry the rule. Replay: all 4 lookups now have it, 19 of 20 saved e
 does; one is clean, one vague and asks questions back, one mostly right (it says the board records its decision in Scoutbook: not checked).
 The FAIL is a non-answer: it repeated the same two-identical-queries lookup until the rounds ran out (378 neurons). Two of the 4
 looked only at the open page (none was open), so no record lookup could carry the rule.
-**BUILT, NOT DEPLOYED (live Worker is c2fd6bda):** the rule is now one line in the AI's instructions (GUARDRAILS). Worker 128/128. Next (needs a
-yes, ~500): deploy, eagle_bor x4, READ each. Still open: the loop on identical queries. Meter 12-23: 6,458. Separate, not touched: answers that never search (the "look" check skips replies under 300
+**LIVE AND KEPT (Worker 307cd907):** the rule is now one line in the AI's instructions (GUARDRAILS). Runs `20261223-143629`, `-143632`,
+`-143700`, ~480 neurons: graded 3/3 (the 4th not run, cap). Read: all three open with a plain no and say a unit leader cannot approve it in
+Scoutbook; none gives steps to do it. One mistake: r1 says a council or district committee conducts the board, while the passage it had just read
+(Guide to Advancement 8.0.3.0) lets the council choose unit committees. Three answers are few; it looks solved, not proven.
+**NEXT (free first):** the loop on identical lookups (one answer 378 neurons today, another 562): look at it in the saved runs. Also seen:
+the AI cites guide sections in words, without [n], in r1. Neurons 12-23: about 6,950; stop for the day. Separate, not touched: answers that never search (the "look" check skips replies under 300
 characters), and eagle_bor, which reads the unit records and almost never the guides, so this fix does not reach it.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
