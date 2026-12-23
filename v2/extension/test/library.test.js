@@ -115,6 +115,23 @@ test('rank_readiness: conference vs board readiness from approved requirements o
   assert.doesNotMatch(text, /council/, 'the council note is for Eagle only');
   const shown = t.place('[[result 1]]').split('\n').find((l) => /^\|-/.test(l));
   assert.equal((shown.match(/---\+/g) || []).length, 2, 'the two new columns open with "Show all columns"');
+  // The leader's rule comes with every lookup that asks for or shows the Eagle rank, and with no other (2026-12-23).
+  const says = (name, args) => /go through the council/.test(t.run(name, args));
+  assert.ok(says('advancement_status', { item: 'Eagle Scout' }));
+  assert.ok(says('advancement_status', { item: 'Eagle', status: 'earned' }), 'also when no row matches');
+  assert.ok(says('requirement_status', { item: 'Eagle' }));
+  assert.ok(says('eagle_progress', {}));
+  assert.ok(says('rank_progress', { next_step: 'board of review' }), 'the Eagle board is not in this list');
+  assert.ok(says('query_unit_data', { sql: "SELECT scout, status FROM item_progress WHERE item = 'Eagle'" }));
+  assert.ok(says('query_unit_data', { sql_a: "SELECT scout FROM earned WHERE LOWER(item) LIKE '%eagle scout%'", sql_b: "SELECT DISTINCT scout FROM earned WHERE item = 'Eagle'" }));
+  for (const [name, args] of [['advancement_status', { item: 'Star' }], ['advancement_status', { category: 'award' }], ['troop_roster', {}], ['rank_progress', {}], ['requirement_status', { item: 'Life' }],
+    ['query_unit_data', { sql: "SELECT scout FROM scouts WHERE current_rank = 'Eagle'" }], ['query_unit_data', { sql: "SELECT scout FROM item_progress WHERE item = 'Camping' AND scout NOT IN (SELECT scout FROM scouts WHERE current_rank = 'Eagle')" }]]) assert.ok(!says(name, args), `${name} ${JSON.stringify(args)}`);
+  // A rank by another name is still the rank, never "retired" (2026-12-23).
+  for (const [as, name] of [['Life Scout', 'Life'], ['Tenderfoot rank', 'Tenderfoot'], ['Eagle Scout (award)', 'Eagle'], ['Second Class Scout', 'Second Class']]) {
+    const x = t.run('requirement_status', { item: as });
+    assert.doesNotMatch(x, /retired/, as);
+    assert.equal(x.split('\n').filter((l) => /^S\d/.test(l)).length, t.run('requirement_status', { item: name }).split('\n').filter((l) => /^S\d/.test(l)).length, as);
+  }
   const waiting = last(ask([row(conf, 'True'), row(board, 'False')])[0]);
   assert.equal(waiting[0], 'board of review'); assert.match(waiting[2], /awaiting approval/);
 });

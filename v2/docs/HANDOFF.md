@@ -114,7 +114,15 @@ returns only merit badge pages; with the leader's own words the policy is the fi
 search of a question also searches the leader's own words; the lists take turns, leader's first, up to 6 passages. Worker 128/128. TESTED AND KEPT: texting 4/4 PASS
 (runs `20261223-142632`, `-142636`, ~455 neurons; tries 5 and 6 not run, the cap stopped them). The AI reworded the search in all 4, and the
 Youth Protection rule was passage 1 each time; every answer cites it. Before, reworded searches: 4/10. In 3 of 4 the AI first answered
-without a lookup and the "look" check sent it back. Meter 12-23: 5,260. Separate, not touched: answers that never search (the "look" check skips replies under 300
+without a lookup and the "look" check sent it back. Meter 12-23: 5,260.
+**EAGLE, BUILT 2026-12-23 (extension only, NOT tested live):** eagle_bor reads the unit records and hardly ever the guides; 6 of 13 saved answers since 12-11
+never mention the council. Now every lookup that asks for or shows the Eagle rank carries the leader's rule (`EAGLE_NOTE`, tools.js):
+advancement_status, requirement_status, eagle_progress, rank_progress (Eagle rows, or next_step board of review), and raw queries on item/rank Eagle.
+Replay of saved lookups: 15 of 16 eagle_bor answers would have had it (the other only looked at awards). It also reaches ready_bor and
+eagle_req_not_started: watch those for needless council remarks. **Also fixed:** requirement_status for a rank by another name ("Life Scout",
+"Tenderfoot rank", "Eagle Scout") said the rank has no official list "(retired or discontinued)" and left out requirements not done; it now
+gives the same rows as the plain name. Extension 117/117, Worker 128/128, tools-check both troops, selftest. Next (needs a yes, ~1,100 neurons):
+eagle_bor x4 and ready_bor x2. Separate, not touched: answers that never search (the "look" check skips replies under 300
 characters), and eagle_bor, which reads the unit records and almost never the guides, so this fix does not reach it.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit

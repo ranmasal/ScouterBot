@@ -39,6 +39,22 @@ const statusList = (map, v) => {
   return [...new Set(parts.flatMap((p) => map[p]))];
 };
 
+/** The rank a name stands for: "Eagle", "Eagle Scout", "Eagle Scout (award)", "Tenderfoot rank"; else null. */
+export const rankNamed = (name) => {
+  const s = String(name || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  return RANKS.find((r) => { const k = r.toLowerCase(); return s === k || s === `${k} scout` || s === `${k} rank` || s === `${k} scout rank`; }) || null;
+};
+
+// The leader's rule: Eagle's board of review and approval are the council's, not Scoutbook's. The records show Eagle as
+// "started" or "earned" like any rank, so a lookup that shows it says so too (eagle_bor: 6 of 13 saved answers since 12-11
+// never mentioned the council; none of the 6 had searched the guides).
+export const EAGLE_NOTE = 'Eagle rank: the board of review and the approval go through the council (Eagle Scout Application), not Scoutbook; a unit leader cannot approve them in Scoutbook, which shows Eagle as earned once the council has approved it.';
+/** Does a result show the Eagle rank itself (as the item or the rank worked on), not just a Scout who holds it? */
+export const showsEagle = (columns, rows) => {
+  const at = columns.map((c, i) => (/^(item|rank|working_on)$/i.test(String(c)) ? i : -1)).filter((i) => i >= 0);
+  return at.length > 0 && rows.some((r) => at.some((i) => r[i] === 'Eagle'));
+};
+
 /** Match the leader's spelling of an item to the names in the records (all versions share one name). */
 export function findItem(lib, name, category) {
   // "Eagle Scout" is the rank the records call "Eagle" (same for every rank).
@@ -159,8 +175,11 @@ function requirementStatus(lib, a) {
   const scouts = list(a.scouts).filter((c) => /^S\d{1,3}$/.test(c));
   if (scouts.length) { where.push(`p.scout IN (${placeholders(scouts.length)})`); params.push(...scouts); }
   const order = 'CAST(SUBSTR(p.scout, 2) AS INT)';
-  if (cat === 'rank' || (a.item && ranksIn(a.item).length)) {
-    if (a.item) { where.push('p.rank = ?'); params.push(ranksIn(a.item)[0]); }
+  // "Life Scout", "Tenderfoot rank": the rank. Without this they were looked up as a badge or award and the AI was told
+  // the rank has no official requirement list "(retired or discontinued)" (found 2026-12-23).
+  const rankAsked = a.item ? ranksIn(a.item)[0] || rankNamed(a.item) : null;
+  if (cat === 'rank' || rankAsked) {
+    if (a.item) { where.push('p.rank = ?'); params.push(rankAsked); }
     const nextOnly = a.next_rank_only === true || a.next_rank_only === 'true';
     if (nextOnly) where.push('p.rank_order = (SELECT current_rank_order FROM scouts s WHERE s.scout = p.scout) + 1');
     const r = lib.select(`SELECT p.scout, p.rank, p.requirement, p.description, ${words('p.status')} AS status FROM rank_progress p${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY ${order}, p.rank_order, p.rowid`, params);
@@ -227,9 +246,8 @@ function rankProgress(lib, a) {
       r.requirements - r.approved AS steps_left, r.pct_approved AS percent_approved, r.next_step,
       ${words('r.conference')} AS scoutmaster_conference, COALESCE(${words('r.board')}, 'none for this rank') AS board_of_review
     FROM rank_readiness r WHERE ${where.join(' AND ')} ORDER BY ${order}${limit}`, params);
-  const eagle = r.rows.some((x) => x[2] === 'Eagle');
   return { ...r, lead: 8, title: `Progress toward next rank${ns ? ` (next step: ${ns})` : ''}`,
-    note: `steps_left counts every requirement not yet approved, including the Scoutmaster conference and board of review. percent_approved counts approved requirements only (completed = awaiting approval does not count). scoutmaster_conference and board_of_review give their status for the rank being worked on.${eagle ? ' Eagle: the board of review and the approval go through the council (Eagle Scout Application), not Scoutbook.' : ''}` };
+    note: `steps_left counts every requirement not yet approved, including the Scoutmaster conference and board of review. percent_approved counts approved requirements only (completed = awaiting approval does not count). scoutmaster_conference and board_of_review give their status for the rank being worked on.${ns === 'board of review' ? " A Scout waiting on Eagle's board is never in this list: that is next_step 'eagle application to council'." : ''}` };
 }
 
 /** What to buy for a Court of Honor, by the leader's rules (2026-12-07). */
@@ -451,6 +469,9 @@ export function runUnitTool(lib, name, args, n) {
   const run = (x) => { try { return fn(lib, x); } catch (e) { return { columns: [], rows: [], note: `This lookup failed (${String(e.message || e).slice(0, 120)}). Try different parameters.` }; } };
   const result = run(a);
   if (result.refuse) return { n: n - 1, result: null, text: `Not run: ${result.refuse}` };
+  // Asked for, or shown: the Eagle rank comes with the leader's rule, also when no row matched.
+  if (name === 'eagle_progress' || rankNamed(a.item) === 'Eagle' || String(a.next_step || '').toLowerCase() === 'board of review' || showsEagle(result.columns, result.rows))
+    result.note = `${result.note ? `${result.note} ` : ''}${EAGLE_NOTE}`;
   const scope = scopeOf(name, a);
   if (scope) result.title = `${result.title || name}; ${scope}`;
   if (!result.rows.length && result.columns.length) {

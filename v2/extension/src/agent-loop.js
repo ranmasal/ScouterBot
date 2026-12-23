@@ -4,7 +4,7 @@
 // No DOM, no chrome.* here: the caller supplies post() (the network call), runTool() (the browser tools) and,
 // optionally, beforeRound() (size checks that may ask the leader) and onRound() (progress display).
 import { checkedLookup } from './library/db.js';
-import { runUnitTool, placeResults, findItem } from './agent/tools.js';
+import { runUnitTool, placeResults, findItem, EAGLE_NOTE } from './agent/tools.js';
 
 /** Agent v3: runs the purpose-built tools for one question and keeps every result whole, numbered, for the leader's
  *  tables. run() returns the text for the model, or null for tools it does not handle (e.g. read_current_page). */
@@ -25,12 +25,19 @@ export function unknownItems(lib, ...sqls) {
   return [...missing];
 }
 
+// A raw query that asks for the Eagle rank (item or rank = / LIKE / IN 'Eagle...'); "current_rank" is only who holds it.
+const asksEagle = (a) => /\b(?:item|rank)\s*\)?\s*(?:(?:=|LIKE)\s*(?:LOWER\s*\(\s*)?|IN\s*\(\s*(?:'[^']*'\s*,\s*)*)'%?eagle(?: scout)?%?'/i.test(`${(a && (a.sql_a || a.sql)) || ''} ; ${(a && a.sql_b) || ''}`);
+
 export function unitTools3(lib) {
   const results = new Map();
   let n = 0;
   return {
     results,
     run(name, args) {
+      const text = this.lookup(name, args);
+      return name === 'query_unit_data' && text && asksEagle(args) ? `${text}\n(${EAGLE_NOTE})` : text;
+    },
+    lookup(name, args) {
       if (name === 'query_unit_data') {
         // The last-resort raw query (D40 self-check, as in v2): two queries built different ways, compared by code.
         // Only an agreed result becomes a table the leader sees; one query alone is looking around, not a fact.
