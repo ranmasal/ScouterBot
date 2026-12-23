@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { endsByAnnouncing, handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows, withoutTypedTables, NARROWABLE3 } from "../src/agent-v3.js";
+import { endsByAnnouncing, handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows, withoutTypedTables, withResultPlaced, NARROWABLE3 } from "../src/agent-v3.js";
 
 const memStore = () => { const m = new Map(); return {
   getUsage: async (day, keys) => Object.fromEntries(keys.map((k) => [k, m.get(k) || 0])),
@@ -91,7 +91,7 @@ test("v3: asking the leader before looking anything up is sent back (the live fa
 });
 
 test("v3: Scout facts must be placed from a result, not retyped; codes not in any result are sent back", async () => {
-  const d = deps([say("S2 and S6 have not earned it."), say("Here they are: [[result 1]]")]);
+  const d = deps([say("S2 has not earned it."), say("Here they are: [[result 1]]")]); // not every Scout of the result, so code cannot place it
   const r = await handleAgent3(d, body([Q, asked, result]), "ip");
   assert.match(d.seen[1].messages.at(-1).content, /with \[\[result n\]\]/);
   assert.match(d.seen[1].messages.at(-1).content, /call the tool again with the settings that keep only the answer \(advancement_status: status, scouts, exclude_current_rank, /, 'a result holding more than the answer is re-run narrower, not placed whole');
@@ -113,6 +113,28 @@ test("v3: a table of Scouts typed by the model is sent back once; the records sa
   assert.match(d.seen[1].messages.at(-1).content, /settings that keep only the answer \(advancement_status: status, scouts, exclude_current_rank, /, 'names the real settings (12-18 to 12-23 it sent the text "${its}")');
   assert.ok(!d.seen[1].messages.at(-1).content.includes("${"), "no unfilled placeholder reaches the model");
   assert.equal(r.body.reply, "[[result 1]]");
+});
+
+test("v3: a reply that names exactly the Scouts of one result gets it placed by code, without another round (12-23)", async () => {
+  const typed = "Here they are:\n\n| scout | status |\n|---|---|\n| S2 | not started |\n| S6 | not started |\n\nBoth still need it.";
+  assert.equal(withResultPlaced(typed, [Q, asked, result]), "Here they are:\n\n[[result 1]]\n\nBoth still need it.");
+  assert.equal(withResultPlaced("**S2** and S6 still need it.", [Q, asked, result]), "**S2** and S6 still need it.\n\n[[result 1]]");
+  // Not certain: fewer Scouts, another Scout, fewer rows than the result, a cut result, two tools, or already placed.
+  assert.equal(withResultPlaced("S2 still needs it.", [Q, asked, result]), null);
+  assert.equal(withResultPlaced("S2, S6 and S9 need it.", [Q, asked, result]), null);
+  const items = { ...result, content: "RESULT 1: Two badges (3 row(s))\nscout\titem\nS2\tCamping\nS2\tCooking\nS6\tCamping" };
+  assert.equal(withResultPlaced(typed, [Q, asked, items]), null);
+  assert.equal(withResultPlaced("S2 and S6.", [Q, asked, { ...result, content: `${result.content}\n(5 more row(s) are in the leader's table; they are not shown to you.)` }]), null);
+  assert.equal(withResultPlaced("S2 and S6.", [Q, asked, result, { ...result, name: "counts", content: "RESULT 2: Counts (2 row(s))\nscout\tearned\nS2\t3\nS6\t4" }]), null);
+  assert.equal(withResultPlaced("S2 and S6. [[result 1]]", [Q, asked, result]), null);
+  assert.equal(withResultPlaced("Nobody needs it.", [Q, asked, result]), null);
+  // The last of several runs of the same tool.
+  assert.match(withResultPlaced("S2 and S6.", [Q, asked, result, { ...result, content: result.content.replace("RESULT 1", "RESULT 2") }]), /\[\[result 2\]\]$/);
+  const d = deps([say(typed)]);
+  const r = await handleAgent3(d, body([Q, asked, result]), "ip");
+  assert.equal(d.seen.length, 1, "one call, nothing sent back");
+  assert.match(r.body.reply, /\[\[result 1\]\]/);
+  assert.doesNotMatch(r.body.reply, /\| S2 \|/);
 });
 
 test("v3: a result number that does not exist is sent back", async () => {
@@ -156,7 +178,7 @@ test("v3: a tool that cannot be narrowed is never re-run to narrow it; a repeat 
   assert.match(repeat, /\[\[result 1\]\]/);
   assert.equal(r.body.reply, "[[result 1]]");
   // A narrowable tool still gets the advice to re-run narrower (the Totin' Chip case above).
-  const d2 = deps([say("S2 and S6 have not earned it."), say("[[result 1]]")]);
+  const d2 = deps([say("S2 has not earned it."), say("[[result 1]]")]);
   await handleAgent3(d2, body([Q, asked, result]), "ip");
   assert.match(d2.seen[1].messages.at(-1).content, /call the tool again/);
 });

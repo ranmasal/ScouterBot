@@ -137,8 +137,16 @@ looked only at the open page (none was open), so no record lookup could carry th
 `-143700`, ~480 neurons: graded 3/3 (the 4th not run, cap). Read: all three open with a plain no and say a unit leader cannot approve it in
 Scoutbook; none gives steps to do it. One mistake: r1 says a council or district committee conducts the board, while the passage it had just read
 (Guide to Advancement 8.0.3.0) lets the council choose unit committees. Three answers are few; it looks solved, not proven.
-**NEXT (free first):** the loop on identical lookups (one answer 378 neurons today, another 562): look at it in the saved runs. Also seen:
-the AI cites guide sections in words, without [n], in r1. Neurons 12-23: about 6,950; stop for the day. Separate, not touched: answers that never search (the "look" check skips replies under 300
+Neurons 12-23: about 6,950; stop for the day.
+**REPEATED LOOKUPS, looked into 2026-12-23 (free).** 166 saved answers since 12-17: 82 repeat a lookup (avg 213 neurons, 65 PASS), 84 do not (122, 70 PASS).
+53 of the 82 began right after OUR checks ("typed" 36, "place" 17): told to place the table, the AI ran the same lookup again. In 82 of
+the 101 checked answers that end with a table, its Scouts were already in a result before the check.
+**BUILT, NOT DEPLOYED (live Worker is 307cd907):** `withResultPlaced` (agent-v3.js): a reply that names exactly the Scouts of one tool's result, with as
+many rows, gets that table placed by code, with no extra round; anything less certain is still sent back. Tried on the finished tables of 116
+saved replies: placed 103, always the same rows, none wrong (the AI's own rejected drafts are not saved, so this is a stand-in). Two old
+tests now use a reply naming only one of the Scouts, since the exact case no longer needs a check. Worker 129/129. WATCH: closest_not_life may place
+the full list more often; sorted by percent it still fails. **Next (needs a yes, new day, ~1,300):** deploy; ready_bor, first_class or pct50,
+comm8, closest_not_life x2; compare neurons and repeats. Not covered: two identical raw queries (15 times in 9 answers; the 378-neuron one). Separate, not touched: answers that never search (the "look" check skips replies under 300
 characters), and eagle_bor, which reads the unit records and almost never the guides, so this fix does not reach it.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit

@@ -253,6 +253,42 @@ export async function searchGuides(deps, query, leaderWords = "") {
   return out;
 }
 
+/** The Scouts of each result the model has seen whole: [{ id, tool, scouts: Set, rows }]. */
+function scoutResults(questionMessages) {
+  const out = [];
+  for (const m of questionMessages.filter((x) => x.role === "tool")) {
+    const text = String(m.content), id = text.match(/^RESULT (\d+):/m);
+    if (!id || /more row\(s\) are in the leader's table/.test(text)) continue;
+    const lines = text.split("\n"), h = lines.findIndex((l) => l.split("\t").includes("scout"));
+    if (h < 0) continue;
+    const at = lines[h].split("\t").indexOf("scout");
+    const codes = lines.slice(h + 1).map((l) => l.split("\t")[at]).filter((c) => /^S\d{1,3}$/.test(c || ""));
+    if (codes.length) out.push({ id: Number(id[1]), tool: m.name, scouts: new Set(codes), rows: codes.length });
+  }
+  return out;
+}
+
+/** A reply that names the Scouts of a result without placing it, with the result placed by code; else null.
+ *  Sent back to do it itself, the model mostly ran the same lookup again: 53 of the 82 answers with a repeated lookup
+ *  (12-17 to 12-23) began to repeat right after that check, and in 82 of 101 the right table was there all along.
+ *  Only when it is certain: the same Scouts and as many rows as one tool's result, each result seen whole. */
+export function withResultPlaced(reply, questionMessages) {
+  if (/\[\[\s*result/i.test(reply)) return null;
+  const typed = typedScoutRows(reply);
+  const codes = (typed.length ? typed.map((l) => l.match(/\bS\d{1,3}\b/)[0]) : String(reply).match(/\bS\d{1,3}\b/g)) || [];
+  const named = new Set(codes);
+  if (!named.size) return null;
+  const same = scoutResults(questionMessages).filter((r) => r.scouts.size === named.size && [...named].every((c) => r.scouts.has(c)) && r.rows === (typed.length || named.size));
+  if (!same.length || new Set(same.map((r) => r.tool)).size > 1) return null;
+  const mark = `[[result ${same[same.length - 1].id}]]`;
+  if (!typed.length) return `${String(reply).trimEnd()}\n\n${mark}`;
+  // The marker takes the place of the first typed table; every typed table of Scouts goes.
+  const lines = String(reply).split("\n");
+  let first = lines.findIndex((l) => typedScoutRows(l).length);
+  while (first > 0 && /^\s*\|.*\|\s*$/.test(lines[first - 1])) first--;
+  return withoutTypedTables([...lines.slice(0, first), mark, ...lines.slice(first)].join("\n"));
+}
+
 export async function handleAgent3(deps, b, ip) {
   if (!b || typeof b !== "object") return bad("body must be a JSON object");
   if (!validInstallId(b.installId)) return bad("installId is required");
@@ -334,6 +370,7 @@ export async function handleAgent3(deps, b, ip) {
         return { status: 200, body: { reply: "I could not answer this. I looked, but did not reach an answer I can show you from the records or the official guides. That is a limit on my side; it says nothing about your Scouts or what Scoutbook holds.", sources: [], added, remainingToday: rl.remaining } };
       const spare = n < MAX_CALLS - 2;
       const tools = q.filter((m) => m.role === "tool");
+      out.text = withResultPlaced(out.text, q) || out.text;
       const placed = [...out.text.matchAll(/\[\[\s*result\s+(\d+)\s*\]\]/gi)].map((x) => Number(x[1]));
       // Asking the leader before looking: the records hold the unit's data, the guides hold policy.
       if (spare && !tools.length && !nudged.has("ask") && /\?\s*$/.test(out.text.trim()) && out.text.length < 900) {
