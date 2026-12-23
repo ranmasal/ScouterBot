@@ -128,8 +128,13 @@ the Eagle board in Scoutbook, then the council. The grader passed r3 and r4. Cau
 **FIXED after it, NOT tested live:** (1) "Eagle board of review" was silently answered with the whole Eagle rank; it now says so and carries
 the rule; (2) an empty result's "without status: 26 row(s)" was read as the answer: it now says those rows do not fit; (3) a raw query
 for "Eagle Scout" (records: "Eagle") gave 0 rows when both queries were the same: the name check now comes first; (4) raw queries on a
-board column carry the rule. Replay: all 4 lookups now have it, 19 of 20 saved eagle_bor answers. Next (needs a yes, ~700): eagle_bor x4, and
-READ each answer. If it still fails, put the fact in the Worker's instructions. Meter 12-23: 5,862. Separate, not touched: answers that never search (the "look" check skips replies under 300
+board column carry the rule. Replay: all 4 lookups now have it, 19 of 20 saved eagle_bor answers. TESTED LIVE 2026-12-23, KEPT
+(runs `20261223-143419`, `-143422`, ~590 neurons): graded 3/4. Read: none tells the leader to approve it any more, and 3 of 4 say the council
+does; one is clean, one vague and asks questions back, one mostly right (it says the board records its decision in Scoutbook: not checked).
+The FAIL is a non-answer: it repeated the same two-identical-queries lookup until the rounds ran out (378 neurons). Two of the 4
+looked only at the open page (none was open), so no record lookup could carry the rule.
+**BUILT, NOT DEPLOYED (live Worker is c2fd6bda):** the rule is now one line in the AI's instructions (GUARDRAILS). Worker 128/128. Next (needs a
+yes, ~500): deploy, eagle_bor x4, READ each. Still open: the loop on identical queries. Meter 12-23: 6,458. Separate, not touched: answers that never search (the "look" check skips replies under 300
 characters), and eagle_bor, which reads the unit records and almost never the guides, so this fix does not reach it.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit

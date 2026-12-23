@@ -22,6 +22,7 @@ const result = { role: "tool", tool_call_id: "c1", name: "advancement_status", c
 test("v3: instructions give purpose, information, guardrails; no answer templates; the records hold every Scout", () => {
   for (const w of ["PURPOSE", "WHERE INFORMATION IS", "GUARDRAILS", "HOW TO WORK"]) assert.ok(AGENT3_SYSTEM.includes(w));
   assert.match(AGENT3_SYSTEM, /EVERY Scout/);
+  assert.match(AGENT3_SYSTEM, /Eagle is different[^\n]*go through the council/, "the leader's rule, whatever is looked up (live 2026-12-23)");
   assert.match(AGENT3_SYSTEM, /Never ask the leader for something the records hold/);
   assert.ok(!/Totin|Court of Honor:|example answer/i.test(AGENT3_SYSTEM.replace(/court_of_honor: what to buy/, "")));
   const names = TOOLS3.map((t) => t.function.name);
