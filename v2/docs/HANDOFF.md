@@ -83,12 +83,19 @@ in all 3 with the right names (with the garbled text, 12-18 to 12-23: 3 of 5 pas
 repeated the same call and listed all 20 Scouts. Kept because it is a plain bug, not because of a measured gain.
 Limit notes in 3 of these 6 answers. Two say the Scoutmaster conference cannot be checked, though "next step: board of review"
 means it is approved. Different approach to try next: have the tool result itself say so. Meter 12-23: 3,250.
-**BUILT 2026-12-23 (extension only, no Worker change; NOT tested live):** rank_progress now also returns `scoutmaster_conference` and
+**BUILT 2026-12-23 (extension only, no Worker change):** rank_progress now also returns `scoutmaster_conference` and
 `board_of_review` (approved / completed, awaiting approval / not done; "none for this rank" for Scout), plus a note about the council when
 an Eagle row is listed. The leader's table still starts with the same 8 columns; the two new ones open with "Show all 10 columns". Free
 checks: extension 117/117, Worker 127/127, tools-check exact on both troops, selftest; the new columns match the requirement rows for
 all 25 + 7 Scouts. The leader must reload the extension. Next (needs a yes, ~1,200 neurons): ready_bor and closest_not_life x3, count
 notes that say the conference cannot be checked (today before the change: 2 of 6).
+**TESTED LIVE 2026-12-23, KEPT (runs `20261223-140951`, `-140954`, `-141036`; ~1,555 neurons, over the ~1,200 stated: the last answer cost
+562):** ready_bor 3/3, no limit notes (before: 7 of 13 since 12-17), two of the three say outright that the conference is approved.
+closest_not_life 2/3; conference claims 1 of 6 (before 2 of 6), and that one is worse: "the records show it as not done" while all three
+results the AI had said approved (a misreading; the board next to it is "not done"). One other false note: "only codes, not names".
+The FAIL is a real miss: the AI re-ran the list with min_percent 50, 80, 90, 95, 99 and showed only S8, leaving out S3, also 1 step from
+the next rank. That followed two "keep only the answer" checks and the "typed" check, which since this morning names min_percent.
+SUSPECT, not shown: our own checks push this question to narrow too far. Look at that in the saved runs first (free). Meter 12-23: 4,807.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
