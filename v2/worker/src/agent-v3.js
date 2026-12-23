@@ -346,7 +346,7 @@ export async function handleAgent3(deps, b, ip) {
       // A table the model typed itself, with Scout codes in it: the leader's tables come from the records only.
       const typed = typedScoutRows(out.text);
       if (spare && typed.length && results.size && !nudged.has("typed")) {
-        nudge("typed", `your reply has a table you typed yourself with Scout rows (${typed.slice(0, 3).map((r) => `"${r.slice(0, 60)}"`).join("; ")}). Tables of Scouts are drawn from the records: take your table out and place [[result n]] instead (available: ${[...results].join(", ")}).${narrowable ? " If no result holds exactly the answer, call the tool again with the settings that keep only the answer (${its})." : ""}`); continue;
+        nudge("typed", `your reply has a table you typed yourself with Scout rows (${typed.slice(0, 3).map((r) => `"${r.slice(0, 60)}"`).join("; ")}). Tables of Scouts are drawn from the records: take your table out and place [[result n]] instead (available: ${[...results].join(", ")}).${narrowable ? ` If no result holds exactly the answer, call the tool again with the settings that keep only the answer (${its}).` : ""}`); continue;
       }
       const missing = placed.filter((p) => !results.has(p));
       if (spare && missing.length && !nudged.has("missing")) { nudge("missing", `there is no result ${missing.join(", ")} for this question; use one of: ${[...results].join(", ") || "none (look it up first)"}.`); continue; }

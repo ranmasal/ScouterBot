@@ -91,6 +91,8 @@ test("v3: a table of Scouts typed by the model is sent back once; the records sa
   const d = deps([say("[[result 1]]\n\n| scout | status |\n|---|---|\n| S2 | not started |"), say("[[result 1]]")]);
   const r = await handleAgent3(d, body([Q, asked, result]), "ip");
   assert.match(d.seen[1].messages.at(-1).content, /table you typed yourself/);
+  assert.match(d.seen[1].messages.at(-1).content, /settings that keep only the answer \(advancement_status: status, scouts, exclude_current_rank, /, 'names the real settings (12-18 to 12-23 it sent the text "${its}")');
+  assert.ok(!d.seen[1].messages.at(-1).content.includes("${"), "no unfilled placeholder reaches the model");
   assert.equal(r.body.reply, "[[result 1]]");
 });
 

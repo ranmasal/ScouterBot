@@ -75,8 +75,14 @@ is in 00de962. Two approaches (wording, send-back) have now failed: the next try
 Graded 7/10. The 3 fails: closest_not_life twice (try 1 listed all 20 Scouts by percent approved, which the grader rejects although the
 leader called a full sorted list a success on 12-18: grader question for the leader; try 2 gave only an introduction and no Scouts:
 a real failure) and eagle_bor (never mentions the council). The check did not fire in closest try 2 or eagle_bor.
-**BUG FOUND, NOT FIXED:** the "typed" check (agent-v3.js, `nudge("typed", ...)`) sends the AI the literal text `(${its})` in place of
-the settings' names: that part is in double quotes, not backticks. Since 4fd8a0c (12-18); in 34 saved files. Next, as its own change.
+**BUG FIXED AND LIVE 2026-12-23 (Worker c7e0e922):** since 4fd8a0c (12-18) the "typed" check sent the AI the literal text `(${its})` in
+place of the settings' names (double quotes, not backticks; in 34 saved files). A test now requires the real names. Free checks: Worker
+127/127, extension 117/117, tools-check and selftest exact. Live (~1,185 neurons; runs `20261223-140149`, `-140152` and two single runs
+after them): ready_bor 3/3, but the "typed" check never fired there, so it says nothing about the fix. closest_not_life 2/3; the check fired
+in all 3 with the right names (with the garbled text, 12-18 to 12-23: 3 of 5 passed). In one the AI then narrowed the list; in the FAIL it
+repeated the same call and listed all 20 Scouts. Kept because it is a plain bug, not because of a measured gain.
+Limit notes in 3 of these 6 answers. Two say the Scoutmaster conference cannot be checked, though "next step: board of review"
+means it is approved. Different approach to try next: have the tool result itself say so. Meter 12-23: 3,250.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
