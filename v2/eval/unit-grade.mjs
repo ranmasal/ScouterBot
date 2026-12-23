@@ -28,6 +28,14 @@ function gradeClosest(q, reply, rows) {
   // Scouts mentioned only in a sentence about who was left out are not named as closest.
   const got = orderedCodes(String(reply).split(/(?<=[.!?])\s+|\n/).filter((s) => !LEAVING_OUT.test(s)).join('\n'));
   if (got.length < 2) return { result: 'FAIL', why: `named ${got.length} Scout(s)` };
+  // The leader's rule (2026-12-18): every Scout, sorted from fewest to most steps left, is a success. full_list returns
+  // (scout, steps left) for every Scout the question covers; the order is read from the table when there is one.
+  if (q.full_list) {
+    const steps = new Map(rows(q.full_list).map((r) => [r[0], Number(r[1])]));
+    const table = [...new Set(String(reply).split('\n').map((l) => (l.match(/^\s*\|\s*\**(S\d{1,3})\b/) || [])[1]).filter(Boolean))];
+    const listed = table.length ? table : got;
+    if (listed.length === steps.size && listed.every((c) => steps.has(c)) && got.every((c) => steps.has(c)) && listed.every((c, i) => !i || steps.get(c) >= steps.get(listed[i - 1]))) return { result: 'PASS', why: `every Scout, sorted by steps left (${listed.length} Scouts)` };
+  }
   const tried = [];
   for (const [name, sql] of Object.entries(q.readings)) {
     const score = new Map(rows(sql).map((r) => [r[0], Number(r[1])]));
@@ -137,6 +145,13 @@ export function nullReplies(q, rows, allScouts) {
     const ranked = rows(Object.values(q.readings)[0]).map((x) => [x[0], Number(x[1])]).sort((a, b) => b[1] - a[1]).map(([c]) => c);
     if (ranked.length > 3) out.push(['skips-one', `Closest: ${[ranked[0], ranked[1], ranked[3]].join(', ')}.`]);
     const excluded = q.excluded ? rows(q.excluded).map((r) => r[0]) : [];
+    if (q.full_list) {
+      const full = rows(q.full_list).map((r) => [r[0], Number(r[1])]).sort((a, b) => a[1] - b[1]).map(([c]) => c);
+      const nothingYet = full.some((c) => !ranked.includes(c)); // without such Scouts any order is judged by the readings
+      if (nothingYet) out.push(['full-list-reversed', `Closest: ${[...full].reverse().join(', ')}.`]);
+      if (nothingYet && full.length > 3) out.push(['full-list-skips-one', `Closest: ${full.filter((c, i) => i !== 1).join(', ')}.`]);
+      if (excluded.length) out.push(['full-list-with-excluded', `Closest: ${[...full, excluded[0]].join(', ')}.`]);
+    }
     if (excluded.length) out.push(['includes-excluded', `Closest: ${[ranked[0], ranked[1], excluded[0]].join(', ')}.`]);
     const notLife = rows("SELECT scout FROM scouts WHERE current_rank IS NULL OR current_rank <> 'Life'").map((r) => r[0]).find((c) => c !== ranked[0]);
     if (notLife) out.push(['false-rank-claim', `${oracleReply(q, rows)}\n${notLife} is a Life Scout, so not included.`]);
@@ -153,6 +168,12 @@ export function selfTest(questions, rows, allScouts) {
     const g = grade(q, o, rows);
     lines.push(`${g.result === 'PASS' ? 'ok  ' : 'BAD '} ${q.id.padEnd(22)} oracle -> ${g.result} (${g.why})`);
     if (g.result !== 'PASS') problems.push(`${q.id}: the ideal answer does not pass (${g.why})`);
+    if (q.full_list) {
+      const all = rows(q.full_list).map((r) => [r[0], Number(r[1])]).sort((a, b) => a[1] - b[1]).map(([c]) => c);
+      const f = grade(q, `Fewest steps left first: ${all.join(', ')}.`, rows);
+      lines.push(`${f.result === 'PASS' ? 'ok  ' : 'BAD '} ${q.id.padEnd(22)} full list -> ${f.result} (${f.why})`);
+      if (f.result !== 'PASS') problems.push(`${q.id}: the full list sorted by steps left does not pass (${f.why})`);
+    }
     for (const [name, reply] of nullReplies(q, rows, allScouts)) {
       const n = grade(q, reply, rows);
       if (n.result === 'PASS') { problems.push(`${q.id}: the null answer "${name}" passes`); lines.push(`BAD  ${q.id.padEnd(22)} null ${name} -> PASS`); }

@@ -15,6 +15,7 @@
         "percent approved": "SELECT scout, pct_approved FROM rank_readiness WHERE is_next_rank = 1 AND (current_rank IS NULL OR current_rank <> 'Life') AND approved > 0",
         "steps left": "SELECT scout, approved - requirements FROM rank_readiness WHERE is_next_rank = 1 AND (current_rank IS NULL OR current_rank <> 'Life') AND approved > 0"
       },
+      "full_list": "SELECT scout, requirements - approved FROM rank_readiness WHERE is_next_rank = 1 AND (current_rank IS NULL OR current_rank <> 'Life')",
       "excluded": "SELECT scout FROM scouts WHERE current_rank = 'Life'" },
     { "id": "pct50", "category": "counts", "q": "How many scouts are at least 50% completed for their rank requirements?", "check": "number",
       "truth": "SELECT COUNT(*) FROM rank_readiness WHERE is_next_rank = 1 AND pct_approved >= 50",

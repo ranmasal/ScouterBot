@@ -101,8 +101,11 @@ list without Life Scouts, first row right, failed only for listing the Scouts wi
 called a success on 12-18; the grader was never changed) and 9 by highest percent. Real misses: 4 (Life Scouts included 1, no table 2,
 only one Scout 1). A percent limit after one of our checks: 2 of 29 answers; it lost a tied Scout once (today), and that narrowing
 began after the "place" check, which has named the settings since 12-18, so this morning's fix is not shown to be the cause.
-**Leader decides:** should the grader pass a full list sorted by steps left (13 -> 21 of 34), or by percent as well (-> 30 of 34)?
-No grader change without that yes; old runs can be re-scored free with --regrade.
+**DONE (the leader's 12-18 rule, applied as given):** the grader passes the full list of every Scout sorted from fewest to most steps left
+(`full_list` in unit-questions.json; self-tested both ways). Percent order still fails. Re-scored free: closest_not_life 13 -> 19 of 34
+since 12-08 (not 21: two of the 8 stopped at 20 rows and left out the last Scout). This is a grader correction, not a better bot. On the
+Girls export the self-test still flags "skips-one" for this question (known since 12-18: too few Scouts), so skip it there.
+Seen while re-scoring, from the 12-18 grader changes, not this one: 12-11 eagle_req_not_started r1 now PASS, 12-17 ready_bor r1 now FAIL.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
