@@ -64,6 +64,24 @@ test("v3: a policy answer that ignores the look-first check gets a search run by
   assert.equal(r.status, 200);
 });
 
+test("v3: the first guide search also uses the leader's own words, and their passages come first (texting, 12-11 to 12-18)", async () => {
+  const row = (id, title, section) => ({ id, source: "s", doc_title: title, section, url: "https://www.scouting.org/x", text: `${title} ${section}` });
+  const d = deps([call("search_official_guides", { query: "private text message Scout communication" }, "a"), call("search_official_guides", { query: "email copy parent" }, "b"), say("No: another adult or a parent must be included [1].")]);
+  const asked = [];
+  d.store.searchFts = async (kq) => { asked.push(kq); return /privately/.test(kq) ? [row("yp", "Guide to Safe Scouting", "Adult Supervision"), row("both", "Shared", "x")] : /message/.test(kq) ? [row("mb", "Merit Badge Requirements", "Communication"), row("both", "Shared", "x")] : [row("other", "Other", "y")]; };
+  const r = await handleAgent3(d, body([{ role: "user", content: "Can I text a Scout privately?" }]), "ip");
+  const tools = d.seen.at(-1).messages.filter((m) => m.role === "tool");
+  assert.deepEqual([...tools[0].content.matchAll(/^Document: (.*)$/gm)].map((m) => m[1]), ["Guide to Safe Scouting", "Merit Badge Requirements", "Shared"], "leader's first, each passage once");
+  assert.deepEqual([...tools[1].content.matchAll(/^Document: (.*)$/gm)].map((m) => m[1]), ["Other"], "a second search is the model's alone");
+  assert.equal(asked.length, 3);
+  assert.match(tools[1].content, /SOURCE 4 BEGIN/, "numbering goes on after the first search");
+  assert.equal(r.status, 200);
+  const same = deps([call("search_official_guides", { query: "can i text a scout privately" }), say("No [1].")]);
+  let n = 0; same.store.searchFts = async () => { n++; return []; };
+  await handleAgent3(same, body([{ role: "user", content: "Can I text a Scout privately?" }]), "ip");
+  assert.equal(n, 1, "the same words are searched once");
+});
+
 test("v3: asking the leader before looking anything up is sent back (the live failure of 2026-12-07)", async () => {
   const d = deps([say("Could you tell me which Scouts are in the troop?"), call("troop_roster")]);
   const r = await handleAgent3(d, body([Q]), "ip");

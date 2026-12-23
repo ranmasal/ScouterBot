@@ -230,6 +230,28 @@ export function wrongRankClaims(reply, questionMessages) {
   return wrong;
 }
 
+/**
+ * Search the guides with the model's words and, on the first search for a question, with the leader's own words too.
+ * Reworded into keywords ("private text message Scout communication"), the texting question found only the Communication
+ * merit badge; in the leader's words the same search found the Youth Protection rule every time (saved runs 12-11 to 12-18).
+ * The two lists take turns, the leader's first, without repeats: 4 passages for one search, up to 6 for two.
+ */
+export async function searchGuides(deps, query, leaderWords = "") {
+  const same = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const own = String(leaderWords || "").slice(0, 300);
+  const queries = own && same(own) !== same(query) ? [own, query] : [query];
+  const found = await Promise.all(queries.map((x) => retrieveChunks(deps, x).then((r) => ({ r }), (error) => ({ error }))));
+  if (found.every((f) => f.error)) throw found[0].error;
+  const lists = found.map((f) => (f.r || []).slice(0, 4));
+  const out = [], seen = new Set();
+  for (let i = 0; i < 4; i++) for (const l of lists) {
+    const c = l[i];
+    if (!c || seen.has(c.vid) || out.length >= (queries.length > 1 ? 6 : 4)) continue;
+    seen.add(c.vid); out.push(c);
+  }
+  return out;
+}
+
 export async function handleAgent3(deps, b, ip) {
   if (!b || typeof b !== "object") return bad("body must be a JSON object");
   if (!validInstallId(b.installId)) return bad("installId is required");
@@ -401,7 +423,10 @@ export async function handleAgent3(deps, b, ip) {
       } else if (c.function.name === "search_official_guides") {
         const query = String(args.query || "").slice(0, 300) || (firstUser ? firstUser.content.slice(0, 300) : "");
         try {
-          const blocks = sourceBlocks((await retrieveChunks(deps, query)).slice(0, 4), sources.reduce((a, x) => Math.max(a, x.id), 0) + 1);
+          // Not on later searches for the same question: they look for something else.
+          const searchedBefore = q.some((m) => m.role === "tool" && m.name === "search_official_guides");
+          const leaderWords = !searchedBefore && q[0] && q[0].role === "user" ? q[0].content : "";
+          const blocks = sourceBlocks(await searchGuides(deps, query, leaderWords), sources.reduce((a, x) => Math.max(a, x.id), 0) + 1);
           blocks.forEach(({ c: ch }) => sources.push({ id: ch.id, title: ch.title, section: ch.section, url: ch.url }));
           content = blocks.length ? blocks.map((x) => x.block).join("\n\n") : "No matching passages in the indexed official guides.";
         } catch { content = "Search is temporarily unavailable."; }

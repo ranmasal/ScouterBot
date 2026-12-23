@@ -107,6 +107,14 @@ since 12-08 (not 21: two of the 8 stopped at 20 rows and left out the last Scout
 Girls export the self-test still flags "skips-one" for this question (known since 12-18: too few Scouts), so skip it there.
 Seen while re-scoring, from the 12-18 grader changes, not this one: 12-11 eagle_req_not_started r1 now PASS, 12-17 ready_bor r1 now FAIL.
 
+**POLICY, 2026-12-23. BUILT, NOT DEPLOYED (live Worker is c7e0e922):** the texting policy IS in the index (Guide to Safe Scouting, Adult
+Supervision). Cause of the misses: the AI rewords the question ("private text message Scout communication") and the keyword search then
+returns only merit badge pages; with the leader's own words the policy is the first keyword hit (checked read-only in D1, 4 rewordings from saved runs).
+18 saved answers since 12-08: searched in the leader's words 4/4 PASS, reworded 4/10, no search 0/4. Fix (`searchGuides`, agent-v3.js): the first guide
+search of a question also searches the leader's own words; the lists take turns, leader's first, up to 6 passages. Worker 128/128. Next (needs a
+yes, ~600 neurons): deploy, texting x6. Separate, not touched: answers that never search (the "look" check skips replies under 300
+characters), and eagle_bor, which reads the unit records and almost never the guides, so this fix does not reach it.
+
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
 `AI_BUDGET_OK=3000 node eval/run-unit.mjs C:/Users/ranma/Downloads/Troop2020G_Advancement_20261218.csv --agent v3 --reps 1
