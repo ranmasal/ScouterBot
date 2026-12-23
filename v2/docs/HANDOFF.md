@@ -59,7 +59,7 @@ not track" the Scoutmaster conference (false), eagle_req_not_started "only show 
 **the guardrail line did not reduce false "records do not ..." claims.** First Class: 0 of 2 (before 1 of 2). Kept for the two
 factual corrections (names shown in place of codes; current report list). Next, a different approach: a check in code on
 "records do not show/track/include X" sentences. All 13 answers after the change PASS. Meter 12-22: 6,983.
-**BUILT, NOT DEPLOYED (live Worker is still 54857a3f):** a check in code (`limitClaims`, agent-v3.js): a unit answer saying
+**BUILT 12-22 (tested 12-23, undone, see below):** a check in code (`limitClaims`, agent-v3.js): a unit answer saying
 "the records do not show/track/include X" or "I could not check/verify X" is sent back once, quoting the sentence: keep it only
 if a tool said so, otherwise look it up or take it out. Not for policy answers (guide tools used) or when a tool said a report is
 missing. Worker tests 128/128. Replay on 399 saved answers: would send back 82 (21%), most ready_bor 13, totin_not 10,
@@ -67,6 +67,16 @@ eagle_req_not_started 9; one extra round each (~60-150 neurons). Risk: eagle_bor
 could lose a true sentence. **Next (needs the leader's yes, ~2,500 neurons):** deploy, then ready_bor, totin_not,
 eagle_req_not_started, smc_all_approved, closest_not_life, eagle_bor x2 on the Boys export; compare false-note rate (before:
 4 of 11 today) and pass rate; read every remaining note.
+
+**TESTED 2026-12-23 AND UNDONE (leader's yes; ~2,050 neurons, Worker 4801cf6c; live again: 5d6f6465 = the 54857a3f code):** the
+`limitClaims` check. Runs `20261223-135546` (6 answers) and `-135551` (4; totin_not and eagle_bor skipped at the cap). It fired on 3
+answers and the limit note stayed in all 3: notes in 3 of 10 (12-22: 4 of 11, partly other questions). No drop, so undone; the code
+is in 00de962. Two approaches (wording, send-back) have now failed: the next try must be fundamentally different.
+Graded 7/10. The 3 fails: closest_not_life twice (try 1 listed all 20 Scouts by percent approved, which the grader rejects although the
+leader called a full sorted list a success on 12-18: grader question for the leader; try 2 gave only an introduction and no Scouts:
+a real failure) and eagle_bor (never mentions the council). The check did not fire in closest try 2 or eagle_bor.
+**BUG FOUND, NOT FIXED:** the "typed" check (agent-v3.js, `nudge("typed", ...)`) sends the AI the literal text `(${its})` in place of
+the settings' names: that part is in double quotes, not backticks. Since 4fd8a0c (12-18); in 34 saved files. Next, as its own change.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
