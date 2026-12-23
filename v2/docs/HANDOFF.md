@@ -96,6 +96,13 @@ results the AI had said approved (a misreading; the board next to it is "not don
 The FAIL is a real miss: the AI re-ran the list with min_percent 50, 80, 90, 95, 99 and showed only S8, leaving out S3, also 1 step from
 the next rank. That followed two "keep only the answer" checks and the "typed" check, which since this morning names min_percent.
 SUSPECT, not shown: our own checks push this question to narrow too far. Look at that in the saved runs first (free). Meter 12-23: 4,807.
+**LOOKED INTO, free, 2026-12-23: mostly not so.** 34 saved closest_not_life answers since 12-08, 13 PASS, 21 FAIL. Of the FAILs, 17 are the full
+list without Life Scouts, first row right, failed only for listing the Scouts with nothing approved yet: 8 sorted by fewest steps left (exactly what the leader
+called a success on 12-18; the grader was never changed) and 9 by highest percent. Real misses: 4 (Life Scouts included 1, no table 2,
+only one Scout 1). A percent limit after one of our checks: 2 of 29 answers; it lost a tied Scout once (today), and that narrowing
+began after the "place" check, which has named the settings since 12-18, so this morning's fix is not shown to be the cause.
+**Leader decides:** should the grader pass a full list sorted by steps left (13 -> 21 of 34), or by percent as well (-> 30 of 34)?
+No grader change without that yes; old runs can be re-scored free with --regrade.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit
 questions, 1 try each, about 2,500 neurons; check the allowance first, then:
