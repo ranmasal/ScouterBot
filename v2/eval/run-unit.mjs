@@ -13,11 +13,12 @@
 // Each run writes eval/runs/<run id>/ (one trajectory file per question and rep, errors.jsonl) and appends a summary
 // line to eval/runs.jsonl. Plumbing failures (allowance used up, network, server errors) are ERRORS, kept out of the
 // pass rate. ASKED = the agent stopped and showed its readings instead of guessing.
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename } from 'node:path';
 import { grade, selfTest, summarize } from './unit-grade.mjs';
+import { LIVE_KINDS, approvalProblems, readApprovals, reservedUnder, spentUnder } from '../.claude/hooks/rules-lib.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
@@ -202,11 +203,32 @@ if (!Number.isFinite(budget) || budget <= 0) {
 }
 if (st.problems.length) { console.error(`Not run: the graders are unsound (run --selftest):\n- ${st.problems.join('\n- ')}`); process.exit(1); }
 
+// The leader's yes covers the whole test, not each run of it (2026-12-24): a test of several runs stays inside one total,
+// and the questions it may ask depend on what the yes was for.
+const approvalId = process.env.APPROVAL || '';
+const refuseRun = (m) => { console.error(`Not run: ${m}`); process.exit(2); };
+const why = approvalProblems(approvalId);
+if (why.length) refuseRun(`approval "${approvalId}" does not count:\n- ${why.join('\n- ')}`);
+const approval = readApprovals().find((a) => a.id === approvalId);
+if (!LIVE_KINDS.includes(approval.kind)) refuseRun(`a "${approval.kind}" approval does not cover a live run.`);
+if (approval.kind === 'held-out' && split !== 'holdout') refuseRun('this yes was for held-out questions (--holdout <file>).');
+if (approval.kind === 'breakage-check' && (opt('--only') || split === 'holdout')) refuseRun('this yes was for the whole known set (no --only).');
+if (approval.kind === 'real-miss' && split === 'holdout') refuseRun('this yes was for a miss the leader reported, not for held-out questions.');
+if (prior && prior.approval !== approvalId) refuseRun(`run ${resumeId} belongs to another approval (${prior.approval || 'none'}).`);
+const left = approval.neurons - spentUnder(approvalId) - reservedUnder(approvalId);
+if (budget > left) refuseRun(`AI_BUDGET_OK=${budget} is more than what is left of approval "${approvalId}": ${Math.round(left)} of ${approval.neurons} neurons.`);
+
 const worker = opt('--worker') || 'https://scouterbot.scouterbot.workers.dev';
 const origin = opt('--origin') || 'chrome-extension://ghicmmeoggijcobelkfdelehkdjgmogj';
 const runId = resumeId || new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
 const dir = here(`./runs/${runId}/`);
 mkdirSync(here(`./runs/${runId}/trajectories/`), { recursive: true });
+// Set aside until this run has reported. If it dies first, the file stays and the whole amount counts as spent.
+const active = here(`./runs/active-${runId}.json`);
+writeFileSync(active, JSON.stringify({ approval: approvalId, budget }));
+// Between two requests of one question: one answer can cost ten times the average (1,305 and 562 neurons were seen).
+const HEADROOM = 150; // about the most one request to the Worker has cost
+let questionSpent = 0;
 
 class PlumbingError extends Error { constructor(kind, status, message) { super(message); this.kind = kind; this.status = status; } }
 async function ask(question) {
@@ -225,7 +247,11 @@ async function ask(question) {
   };
   const v3 = agentVersion === 'v3' ? unitTools3(lib) : null;
   const runTool = async (call, a) => (v3 ? v3.run(call.name, a) : unitLibraryTool(lib, call.name, a)) ?? (call.name === 'read_current_page' ? 'No page is open.' : 'Unknown tool.');
-  const out = await runAgentLoop({ post, messages: [{ role: 'user', content: masked }], runTool });
+  questionSpent = 0;
+  const out = await runAgentLoop({ post, messages: [{ role: 'user', content: masked }], runTool,
+    onRound: (res) => { questionSpent += Number(res.neurons) || 0; },
+    beforeRound: (messages, round) => (round && spent + questionSpent + HEADROOM > budget ? { stop: 'budget' } : null) });
+  if (out.stopped) throw new PlumbingError('budget', 0, `stopped inside the question after ${Math.round(questionSpent)} neurons`);
   // v3 replies place result tables with [[result n]]; the eval grades what the leader would see.
   const reply = out.exhausted ? 'could not finish working that out (rounds ran out)' : v3 ? v3.place(out.reply) : out.reply;
   return { masked, ...out, reply, rawReply: out.reply };
@@ -255,6 +281,8 @@ for (let rep = 1; rep <= reps; rep++) {
       rec = { id: q.id, category: q.category, rep, result: 'ERROR', why: `${e.kind} (${e.status}): ${e.message}`, seconds: Math.round((Date.now() - t0) / 1000) };
       appendFileSync(new URL('errors.jsonl', dir), JSON.stringify({ ...rec, kind: e.kind, status: e.status }) + '\n');
       // Any refusal stops the run: every later question would be refused too (and still count toward the daily limits).
+      spent += questionSpent; // what the unfinished question had already cost
+      if (e.kind === 'budget') stopWhy = `budget: ${Math.round(spent)} of ${budget} neurons used, the last question unfinished`;
       if (e.kind === 'allowance') stopWhy = `Cloudflare free allowance used up; finish later with --resume ${runId}`;
       else if (e.kind === 'rate_limited') stopWhy = `the Worker refused (${e.message}); finish later with --resume ${runId}`;
     }
@@ -283,7 +311,7 @@ if (stopWhy) console.log(`Stopped early: ${stopWhy}`);
 console.log('\nBy category:');
 for (const [c, v] of Object.entries(perCategory)) console.log(`  ${c.padEnd(14)} ${v.pass}/${v.graded}`);
 
-const summary = { runId, at: new Date().toISOString(), agent: agentVersion, split, worker, export: exportInfo, reps, questions: set.length, graded: graded.length, pass: passN,
+const summary = { runId, approval: approvalId, budget, at: new Date().toISOString(), agent: agentVersion, split, worker, export: exportInfo, reps, questions: set.length, graded: graded.length, pass: passN,
   passRate, spread, passAtK: Object.values(perQuestion).filter((p) => p.passAtK).length, passHatK: Object.values(perQuestion).filter((p) => p.passHatK).length,
   asked: graded.filter((r) => r.result === 'ASKED').length, errors: results.filter((r) => r.result === 'ERROR').length, skipped: results.filter((r) => r.result === 'SKIP').length,
   // A resumed run's cost is the earlier part plus this part, so the history shows what the whole run cost.
@@ -291,5 +319,6 @@ const summary = { runId, at: new Date().toISOString(), agent: agentVersion, spli
   resumed: prior ? (prior.resumed || 0) + 1 : 0, perCategory, perQuestion };
 writeFileSync(new URL('summary.json', dir), JSON.stringify({ ...summary, results }, null, 1));
 appendFileSync(HISTORY, JSON.stringify(summary) + '\n');
+unlinkSync(active);
 printHistory();
 console.log(`\nTrajectories: eval/runs/${runId}/`);

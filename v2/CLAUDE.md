@@ -36,6 +36,13 @@ decisions are D1-D42 in `docs/DESIGN.md`.
   question before a full run.
 - A hook (`.claude/hooks/guard-installs-and-ai.mjs`) blocks live AI commands unless the command carries
   `AI_BUDGET_OK=<neurons>`. Add that only after the leader approved that run and its cost.
+- **The rules are enforced, for the main session and helper agents** (leader, 2026-12-24: "follow all of the rules ... every
+  time"). `.claude/hooks/guard-rules.mjs` refuses what they forbid and `remind-rules.mjs` repeats them every turn. If it
+  refuses something, the rule stands: do not look for a way around it; tell the leader.
+- A live run or deploy also names the leader's yes: `APPROVAL=<id>`, recorded with `node eval/approve.mjs add <id> --kind
+  held-out|breakage-check|real-miss --neurons <the number stated> --idea "<name>"`. One yes = one test, one change, one
+  total for all its runs. Known questions one by one only for a miss the leader reported. After the test: `node
+  eval/approve.mjs outcome <id> helped|not-helped "why"`. Two not-helped end an idea. Undoing a deploy: `UNDO_TO=<commit>`.
 - Free checks first: `node eval/run-unit.mjs <export.csv> --truth` / `--selftest` / `--estimate`, the unit tests,
   the session library in Node. Live eval runs: see `eval/README.md`.
 - Do not change the embed model (`@cf/baai/bge-base-en-v1.5`), the Vectorize index (768 dimensions, cosine), chunk

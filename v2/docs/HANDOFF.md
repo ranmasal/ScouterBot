@@ -1,4 +1,15 @@
-# ScouterBot v2: session handoff (updated 2026-12-14)
+# ScouterBot v2: session handoff (updated 2026-12-24)
+
+**START HERE (2026-12-24). STOP PATCHING THE 15 QUESTIONS.** The leader: no significant progress all week, answers moving back and
+forth against a static set of questions, and rules ignored. They are right: core run 83% on 12-14, 82% on 12-17, none since.
+- **What works:** the lookups. One correct tool call answers every known unit question exactly (`--tools-check`, both troops).
+- **What fails:** what happens after the lookup. A small free model rewrites a correct result, and our own send-back checks spoil some right
+  answers (about 65% of the repeated lookups since 12-17 began right after one of our checks).
+- **Direction proposed to the leader, NOT approved yet:** a simpler design that shows the lookup's result with far less rewriting, instead of more
+  checks. No more changes to answers until the leader decides. Score it once, old against new, on questions Claude has never seen.
+- **Rules are now enforced** by `.claude/hooks/guard-rules.mjs` (see CLAUDE.md, "Cost"). Not enforceable by code, so still on Claude: asking
+  about settled things, scripting answers in prompts, calling noise progress, and whether a test's "idea" is named honestly.
+The older "NEXT" notes below are superseded by this.
 
 **2026-12-22: back from the away days. Read the summary at the top of `docs/AWAY-PLAN.md`.** No network 12-19 to 12-21, so
 only item 1 was done: the free model on the 16 Girls questions, 16/16 (Haiku 14/16), 2,240 neurons. No code changed. Next on
