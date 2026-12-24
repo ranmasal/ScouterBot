@@ -16,13 +16,15 @@
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { bankOf, parseHoldout } from './holdout.mjs';
 import { grade, selfTest, summarize } from './unit-grade.mjs';
 import { LIVE_KINDS, approvalProblems, readApprovals, reservedUnder, spentUnder } from '../.claude/hooks/rules-lib.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const flagValues = new Set(['--only', '--worker', '--origin', '--reps', '--questions', '--resume', '--regrade', '--agent', '--holdout', '--reports'].map((k) => opt(k)).filter(Boolean));
+const flagValues = new Set(['--only', '--worker', '--origin', '--reps', '--questions', '--resume', '--regrade', '--agent', '--holdout', '--reports', '--bank', '--extension'].map((k) => opt(k)).filter(Boolean));
 const csvPath = args.find((a) => !a.startsWith('--') && !flagValues.has(a));
 const here = (p) => new URL(p, import.meta.url);
 const HISTORY = here('./runs.jsonl');
@@ -49,9 +51,12 @@ const vendor = (n) => here(`../extension/vendor/sqljs/${n}`);
 const mod = { exports: {} };
 new Function('module', 'exports', 'require', '__dirname', readFileSync(vendor('sql-wasm.js'), 'utf8'))(mod, mod.exports, createRequire(import.meta.url), '.');
 const SQL = await mod.exports({ wasmBinary: readFileSync(vendor('sql-wasm.wasm')) });
-const { createLibrary } = await import('../extension/src/library/db.js');
-const { maskForTroop } = await import('../extension/src/advancement/digest.js');
-const { runAgentLoop, unitLibraryTool, unitTools3 } = await import('../extension/src/agent-loop.js');
+// --extension <folder>: another version's extension code (its tools run on this computer), to compare an earlier version
+// with its own Worker (--worker <its address>), without putting it live.
+const ext = opt('--extension') ? pathToFileURL(`${resolve(opt('--extension'))}/`) : here('../extension/');
+const { createLibrary } = await import(new URL('src/library/db.js', ext));
+const { maskForTroop } = await import(new URL('src/advancement/digest.js', ext));
+const { runAgentLoop, unitLibraryTool, unitTools3 } = await import(new URL('src/agent-loop.js', ext));
 // --agent v2 (default, /api/agent) or v3 (/api/agent3, purpose-built tools; docs/AGENT-V3-DESIGN.md).
 const agentVersion = opt('--agent') === 'v3' ? 'v3' : 'v2';
 
@@ -60,7 +65,7 @@ const lib = createLibrary(SQL);
 const t = lib.loadAdvancements(csv);
 // --reports a.csv,b.csv: the other Scoutbook reports, as the leader adds them in Settings (no names printed).
 if (opt('--reports')) {
-  const { reportKind } = await import('../extension/src/library/reports.js');
+  const { reportKind } = await import(new URL('src/library/reports.js', ext));
   for (const f of opt('--reports').split(',')) { const text = readFileSync(f, 'utf8'), kind = reportKind(text); console.log(basename(f), '->', kind ? JSON.stringify(lib.loadReport(kind, text)) : 'not a report ScouterBot reads'); }
 }
 const rows = (sql) => { const out = lib.query(sql, { maxRows: 100000, maxChars: 10_000_000 }); const lines = out.split('\n').filter((l) => l && !/^\(/.test(l)); return /row\(s\)$/.test(lines[0] || '') ? lines.slice(2).map((l) => l.split('\t')) : []; };
@@ -75,13 +80,10 @@ let qset = JSON.parse(readFileSync(qFile, 'utf8'));
 //   A: Alex Avery, Blake Brown          (names, a number, or "nobody"; anything else is saved for the leader to judge)
 // Names become Scout codes here; the runner prints ids and results only, never the questions or answers.
 if (opt('--holdout')) {
-  const text = readFileSync(opt('--holdout'), 'utf8');
-  const items = [];
-  for (const line of text.split(/\r?\n/)) {
-    const m = line.match(/^\s*(Q|A)\s*[:.)-]\s*(.*)$/i);
-    if (m && m[1].toUpperCase() === 'Q') items.push({ q: m[2].trim(), a: '' });
-    else if (items.length && line.trim()) { const cur = items[items.length - 1]; const v = (m ? m[2] : line).trim(); if (m || cur.a) cur.a = cur.a ? `${cur.a} ${v}` : v; else cur.q += ` ${v}`; }
-  }
+  // --bank new|old: the file keeps used questions beside unseen ones; a score counts only on questions never used to fix anything.
+  let items;
+  try { items = bankOf(parseHoldout(readFileSync(opt('--holdout'), 'utf8')), opt('--bank')); }
+  catch (e) { console.error(`Held-out file: ${e.message}.`); process.exit(2); }
   const people = [...t.codeOf].map(([s, code]) => ({ code, full: String(s.name || '').toLowerCase().replace(/\s+/g, ' ').trim() }));
   const byName = (tok) => {
     const x = tok.toLowerCase().replace(/[.\s]+$/, '').replace(/\s+/g, ' ').trim();
@@ -91,18 +93,18 @@ if (opt('--holdout')) {
     return part.length === 1 ? part[0].code : null;
   };
   let kinds = { names: 0, number: 0, nobody: 0, review: 0 }, unmatched = 0;
-  const questions = items.filter((x) => x.q).map((x, i) => {
-    const id = `H${i + 1}`;
+  const questions = items.map((x) => {
+    const id = x.id, category = x.section ? `section ${x.section}` : 'holdout'; // the heading itself stays in the file
     // An answer left blank, or still the example line from the instructions, means "the leader judges this by hand".
     const a = /names separated by commas|a number, or ["“]?nobody/i.test(x.a) ? '' : x.a.trim();
-    if (/^(nobody|none|no one|no scouts?|zero|0)\.?$/i.test(a)) { kinds.nobody++; return { id, category: 'holdout', q: x.q, check: 'scouts', truth: 'SELECT scout FROM scouts WHERE 0' }; }
-    if (/^\d+\.?$/.test(a)) { kinds.number++; return { id, category: 'holdout', q: x.q, check: 'number', truth: `SELECT ${parseInt(a, 10)}` }; }
+    if (/^(nobody|none|no one|no scouts?|zero|0)\.?$/i.test(a)) { kinds.nobody++; return { id, category, q: x.q, check: 'scouts', truth: 'SELECT scout FROM scouts WHERE 0' }; }
+    if (/^\d+\.?$/.test(a)) { kinds.number++; return { id, category, q: x.q, check: 'number', truth: `SELECT ${parseInt(a, 10)}` }; }
     const toks = a.split(/,|;|\band\b|\n/i).map((s) => s.trim()).filter(Boolean);
     const codes = toks.map(byName);
-    if (toks.length && codes.every(Boolean)) { kinds.names++; return { id, category: 'holdout', q: x.q, check: 'scouts', truth: codes.map((c) => `SELECT '${c}'`).join(' UNION ALL ') }; }
+    if (toks.length && codes.every(Boolean)) { kinds.names++; return { id, category, q: x.q, check: 'scouts', truth: codes.map((c) => `SELECT '${c}'`).join(' UNION ALL ') }; }
     unmatched += codes.filter((c) => !c).length;
     kinds.review++;
-    return { id, category: 'holdout', q: x.q, check: 'review', answer: a };
+    return { id, category, q: x.q, check: 'review', answer: a };
   });
   qset = { split: 'holdout', questions };
   console.log(`Held-out file: ${questions.length} question(s): ${kinds.names} answered with names, ${kinds.number} with a number, ${kinds.nobody} with "nobody", ${kinds.review} for you to judge by hand${unmatched ? ` (in those, ${unmatched} part(s) did not match a Scout's name; if one was meant to be a name, check its spelling)` : ''}.`);

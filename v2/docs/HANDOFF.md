@@ -15,6 +15,13 @@ forth against a static set of questions, and rules ignored. They are right: core
   - Times 5 to 62 s otherwise. Cost near the old average (about 110 without the 907), so **it is NOT known whether it really reasons**.
   **BUILT after it, NOT live:** the rank tool's cells name themselves ("conference approved", "board not done"; extension); counts of everyone else
   are allowed; each reply says how many characters the model reasoned (never the text), so the next run shows it. Worker 133/133, extension 117/117.
+  The recorded outcome "not-helped" for that run is unfair: our two faults were in it (the leader, 12-24). It cannot be edited; read it with this note.
+- **THE FAIR TEST, ready, waiting for the leader's yes (2026-12-24):** they added 20 unseen questions (`C:\Users\ranma\Downloads\ScouterBot-holdout.txt`,
+  "NEW BANK", 4 sections; never open it). Expected answers are prose, so the leader judges. Both versions, once each, same exports and reports:
+  - New: deploy the number-check fix, then `run-unit.mjs <export> --agent v3 --reports <members,activity,in-progress> --holdout <file> --bank new`.
+  - 12-17: the same with `--worker https://319ec194-scouterbot.scouterbot.workers.dev --extension <folder with git archive daa7467 extension>`. Nothing old goes live.
+  - Then `compare-holdout.mjs <export> <file> new "new=<run>" "dec17=<run>"`: a page with both answers unlabeled; the leader pastes back marks only.
+  Expect about 6,300 neurons; ask for at most 7,000, on a day with the allowance back (after about 1:15 PM Eastern on 12-25). Bank ids H101-H120.
 - **What was built 2026-12-24 ("I need you to build the actual bot I'm asking for"):**
   1. The model reasons: `AGENT_THINKING = "on"`. Its thinking had been off since 11-26, chosen on one policy question. The retry has it off.
   2. When a check sends an answer back, the model now SEES its own answer. Before, only the complaint was sent, so it started over: the
