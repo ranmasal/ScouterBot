@@ -63,6 +63,11 @@ test('v3 tools: results are numbered and kept whole; the reply marker becomes th
   assert.match(placed, /\| scout \| current rank \| working on \|/);
   assert.match(placed, /\| S1 \| Star \| Life \| 6 \| 0 \| 2 \| 75 \| scoutmaster conference \|/);
   assert.match(placed, /\[\[result 9\]\]/, 'a marker with no result is left visible, not silently dropped');
+  const some = t.place('[[result 1: S3]]');
+  assert.match(some, /\| S3 \| First Class \|/); assert.doesNotMatch(some, /\| S1 \|/);
+  assert.match(some, /_1 of the 2 rows of this lookup are shown\._/, 'rows left out are never left out silently');
+  assert.equal(t.place('[[result 1: S1, S3]]'), t.place('[[result 1]]'));
+  assert.equal(t.place('[[result 1: S8]]'), t.place('[[result 1]]'), 'nothing to pick by: the whole result');
 });
 
 test('v3 tools: an empty result says which setting emptied it; long results are capped for the model, never for the leader', () => {

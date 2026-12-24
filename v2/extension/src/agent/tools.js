@@ -507,7 +507,8 @@ export function runUnitTool(lib, name, args, n) {
   return { n, result, text: `${head}${result.note ? `\n${result.note}` : ''}${body ? `\n${body}` : ''}${more}${how}` };
 }
 
-/** Replace [[result n]] markers in a reply with Markdown tables of the kept results (codes; names restored on screen). */
+/** Replace [[result n]] markers in a reply with Markdown tables of the kept results (codes; names restored on screen).
+ *  [[result n: S3, S6]] draws only those Scouts' rows and says how many rows were left out. */
 export function placeResults(reply, results) {
   const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/\|/g, '/').replace(/\n/g, ' ');
   const table = (r) => {
@@ -517,5 +518,12 @@ export function placeResults(reply, results) {
     const lead = Number.isInteger(r.lead) && r.lead > 0 ? r.lead : r.columns.length;
     return [`| ${r.columns.map((c) => esc(c).replace(/_/g, ' ')).join(' | ')} |`, `|${r.columns.map((_, k) => (k < lead ? '---' : '---+')).join('|')}|`, ...r.rows.map((row) => `| ${row.map(esc).join(' | ')} |`)].join('\n');
   };
-  return String(reply).replace(/\[\[\s*result\s+(\d+)\s*\]\]/gi, (m, n) => { const r = results.get(Number(n)); return r ? `\n${table(r)}\n` : m; });
+  return String(reply).replace(/\[\[\s*result\s+(\d+)\s*(?::([^\]]*))?\]\]/gi, (m, n, only) => {
+    const r = results.get(Number(n));
+    if (!r) return m;
+    const pick = new Set(String(only || '').match(/\bS\d{1,3}\b/g) || []), at = r.columns.indexOf('scout');
+    const rows = pick.size && at >= 0 ? r.rows.filter((row) => pick.has(row[at])) : r.rows;
+    if (!rows.length || rows.length === r.rows.length) return `\n${table(r)}\n`; // nothing to pick by: the whole result
+    return `\n${table({ ...r, rows })}\n\n_${rows.length} of the ${r.rows.length} rows of this lookup are shown._\n`;
+  });
 }

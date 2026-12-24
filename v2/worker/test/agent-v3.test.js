@@ -154,6 +154,28 @@ test("v3: a typed copy beside its own placed result is dropped, not sent back; a
   assert.ok(!JSON.stringify(r2.body.added).includes("| S2 | Not started |\""), "and is not part of the conversation");
 });
 
+test("v3: a typed table with some Scouts of a result becomes just those rows, if the extension can draw them (comm8, 12-24)", async () => {
+  const some = "These need it:\n\n| Scout | Status |\n|---|---|\n| S2 | not started |\n\nS6 is awaiting approval.";
+  assert.equal(withResultPlaced(some, [Q, asked, result], true), "These need it:\n\n[[result 1: S2]]\n\nS6 is awaiting approval.");
+  assert.equal(withResultPlaced(some, [Q, asked, result]), null, "an extension that was not reloaded would show the marker itself");
+  assert.equal(withResultPlaced("Only S2 needs it.", [Q, asked, result], true), null, "words alone choose no rows");
+  const items = { ...result, content: "RESULT 1: Two badges (3 row(s))\nscout\titem\nS2\tCamping\nS2\tCooking\nS6\tCamping" };
+  assert.equal(withResultPlaced(some, [Q, asked, items], true), null, "more than one row per Scout: which one is not certain");
+  const d = deps([say(some)]);
+  const r = await handleAgent3(d, { ...body([Q, asked, result]), pickRows: true }, "ip");
+  assert.equal(d.seen.length, 1);
+  assert.match(r.body.reply, /\[\[result 1: S2\]\]/);
+  // Some rows typed beside the whole result: which one is meant is the model's to say, and it is told how.
+  const both = deps([say(`[[result 1]]\n\n${some}`), say("[[result 1: S2]]\n\n| Scout | Status |\n|---|---|\n| S2 | not started |")]);
+  const r2 = await handleAgent3(both, { ...body([Q, asked, result]), pickRows: true }, "ip");
+  assert.match(both.seen[1].messages.at(-1).content, /only some Scouts of a result, name them: \[\[result n: S3, S6\]\]/);
+  assert.equal(both.seen.length, 2, "a typed copy of the picked rows is dropped");
+  assert.doesNotMatch(r2.body.reply, /\| S2 \|/);
+  const stray = deps([say("[[result 1: S2, S9]]"), say("[[result 1: S2]]")]);
+  await handleAgent3(stray, { ...body([Q, asked, result]), pickRows: true }, "ip");
+  assert.match(stray.seen[1].messages.at(-1).content, /not in any result for this question: S9/);
+});
+
 test("v3: a result number that does not exist is sent back", async () => {
   const d = deps([say("[[result 4]]"), say("[[result 1]]")]);
   await handleAgent3(d, body([Q, asked, result]), "ip");

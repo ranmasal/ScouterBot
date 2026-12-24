@@ -214,7 +214,7 @@ async function ask(question) {
   const masked = maskForTroop(question, t.model, t.codeOf).masked;
   const post = async (body) => {
     let r;
-    try { r = await fetch(`${worker}/api/${agentVersion === 'v3' ? 'agent3' : 'agent'}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ installId, ...body }) }); }
+    try { r = await fetch(`${worker}/api/${agentVersion === 'v3' ? 'agent3' : 'agent'}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ installId, pickRows: true, ...body }) }); }
     catch (e) { throw new PlumbingError('network', 0, String(e.message || e)); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
