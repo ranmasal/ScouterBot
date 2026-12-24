@@ -121,7 +121,14 @@ test('rank_readiness: conference vs board readiness from approved requirements o
   assert.ok(says('advancement_status', { item: 'Eagle', status: 'earned' }), 'also when no row matches');
   assert.ok(says('requirement_status', { item: 'Eagle' }));
   assert.ok(says('eagle_progress', {}));
-  assert.ok(says('rank_progress', { next_step: 'board of review' }), 'the Eagle board is not in this list');
+  assert.doesNotMatch(t.run('rank_progress', { next_step: 'board of review' }), /council/, 'nobody is at the Eagle stage, so nothing is said about it');
+  // A Life Scout with every Eagle requirement but the board approved is not on that list, and the result says who.
+  const { reqs: eagleReqs } = RANK_REQS['Eagle Scout Rank Requirements'] || RANK_REQS[Object.keys(RANK_REQS).find((k) => /^Eagle/.test(k))];
+  const eagleKey = Object.keys(RANK_REQS).find((k) => /^Eagle/.test(k));
+  lib.loadAdvancements([H, '2,Blake,Brown,Rank,Life Scout Rank,,01/02/2025,True,True', ...eagleReqs.filter((q) => q.n && !/board/i.test(q.short)).map((q) => `2,Blake,Brown,${eagleKey},${q.n},${RANK_REQS[eagleKey].v || 2022},03/01/2025,True,False`)].join('\n'));
+  assert.match(lib.query("SELECT next_step FROM rank_readiness WHERE is_next_rank = 1"), /eagle application to council/);
+  assert.match(t.run('rank_progress', { next_step: 'board of review' }), /Not in this list: S1, whose next step is the Eagle Scout Application to the council/);
+  ask([row(conf, 'True')]);
   assert.ok(says('query_unit_data', { sql: "SELECT scout, status FROM item_progress WHERE item = 'Eagle'" }));
   assert.ok(says('query_unit_data', { sql_a: "SELECT scout FROM earned WHERE LOWER(item) LIKE '%eagle scout%'", sql_b: "SELECT DISTINCT scout FROM earned WHERE item = 'Eagle'" }));
   // The four lookups of the live test of 2026-12-23: three of them missed the rule.

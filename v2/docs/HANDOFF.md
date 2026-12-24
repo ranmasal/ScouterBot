@@ -150,11 +150,16 @@ the full list more often; sorted by percent it still fails. **TESTED LIVE 2026-1
 text says nobody is ready; closest_not_life 0/2: the full list by percent (avg 120, was 197), as feared. No repeat in the 3 answers no check
 sent back; the "typed" check still fired in 3 and set off repeats in 2. Why: it only ever fires when the reply ALREADY places a result ("place" comes
 first), so the AI had it right and had only typed a copy beside it.
-**BUILT 12-24, NOT DEPLOYED:** `typedIsCopy`: a typed copy of a placed result (same Scouts) is dropped instead of sent back; other typed tables still
-go back. Also: replies our checks reject now come back as `drafts` and are kept in the eval's saved runs (never logged, never in the
-conversation). Worker 130/130, extension 117/117. Next (needs a yes, ~700): deploy; ready_bor x2, comm8 x2; READ them.
-**Then, its own change:** the leader's rule is that "closest" means fewest steps left; the AI sorts by percent. Say so where rank_progress describes
-order_by. Not covered: two identical raw queries (15 times in 9 answers; the 378-neuron one). Meter 12-24: 813. Separate, not touched: answers that never search (the "look" check skips replies under 300
+**LIVE AND KEPT 12-24 (Worker 5c76dee7):** `typedIsCopy`: a typed copy of a placed result (same Scouts) is dropped instead of sent back; other
+typed tables still go back. Rejected replies come back as `drafts`, kept in the eval's saved runs (never logged, never in the conversation).
+Runs `20261224-155621`, `-155623`, `-155647` (~370 neurons): ready_bor 2/2 (69 neurons each, average before 191), one lookup, no check; comm8 1/2 (73 and 159).
+**The comm8 FAIL is ours:** the draft was right (5 Scouts, S8 named as awaiting approval); the "typed" check sent it back and the AI placed
+the whole 6-row result, S8 included. All 6 comm8 FAILs in 27 answers since 12-08 are that extra S8.
+**Next, its own change (free to build):** when the typed table is SOME of the rows of one result, let code draw just those rows from the records.
+**Then:** the leader's rule is that "closest" means fewest steps left; the AI sorts by percent. Say so where rank_progress describes order_by.
+**Also built 12-24 (extension only, not tested live):** both ready_bor answers added an unasked remark about Eagle and the council, from yesterday's
+note on that list. The note now appears only when a Scout is at the Eagle stage, and names that Scout.
+Not covered: two identical raw queries (15 times in 9 answers). Meter 12-24: about 1,190. Separate, not touched: answers that never search (the "look" check skips replies under 300
 characters), and eagle_bor, which reads the unit records and almost never the guides, so this fix does not reach it.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit

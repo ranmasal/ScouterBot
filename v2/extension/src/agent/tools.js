@@ -251,8 +251,11 @@ function rankProgress(lib, a) {
       r.requirements - r.approved AS steps_left, r.pct_approved AS percent_approved, r.next_step,
       ${words('r.conference')} AS scoutmaster_conference, COALESCE(${words('r.board')}, 'none for this rank') AS board_of_review
     FROM rank_readiness r WHERE ${where.join(' AND ')} ORDER BY ${order}${limit}`, params);
+  // A Scout at the Eagle stage is never on the board of review list: named when there is one. Said every time, it made the
+  // AI add a remark about Eagle that nobody asked for (live 2026-12-24, both answers).
+  const atCouncil = ns === 'board of review' ? lib.select("SELECT scout FROM rank_readiness WHERE is_next_rank = 1 AND next_step = 'eagle application to council' ORDER BY CAST(SUBSTR(scout, 2) AS INT)", []).rows.map((x) => x[0]) : [];
   return { ...r, lead: 8, title: `Progress toward next rank${ns ? ` (next step: ${ns})` : ''}`,
-    note: `steps_left counts every requirement not yet approved, including the Scoutmaster conference and board of review. percent_approved counts approved requirements only (completed = awaiting approval does not count). scoutmaster_conference and board_of_review give their status for the rank being worked on.${ns === 'board of review' ? " A Scout waiting on Eagle's board is never in this list: that is next_step 'eagle application to council'." : ''}` };
+    note: `steps_left counts every requirement not yet approved, including the Scoutmaster conference and board of review. percent_approved counts approved requirements only (completed = awaiting approval does not count). scoutmaster_conference and board_of_review give their status for the rank being worked on.${atCouncil.length ? ` Not in this list: ${atCouncil.join(', ')}, whose next step is the Eagle Scout Application to the council.` : ''}` };
 }
 
 /** What to buy for a Court of Honor, by the leader's rules (2026-12-07). */
@@ -475,7 +478,7 @@ export function runUnitTool(lib, name, args, n) {
   const result = run(a);
   if (result.refuse) return { n: n - 1, result: null, text: `Not run: ${result.refuse}` };
   // Asked for, or shown: the Eagle rank comes with the leader's rule, also when no row matched.
-  if (name === 'eagle_progress' || [a.item, ...list(a.items)].some((x) => /\beagle\b(?!.*\bpalm)/i.test(String(x || ''))) || String(a.next_step || '').toLowerCase() === 'board of review' || showsEagle(result.columns, result.rows))
+  if (name === 'eagle_progress' || [a.item, ...list(a.items)].some((x) => /\beagle\b(?!.*\bpalm)/i.test(String(x || ''))) || showsEagle(result.columns, result.rows))
     result.note = `${result.note ? `${result.note} ` : ''}${EAGLE_NOTE}`;
   const scope = scopeOf(name, a);
   if (scope) result.title = `${result.title || name}; ${scope}`;
