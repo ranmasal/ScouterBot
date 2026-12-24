@@ -89,7 +89,7 @@ export function readModelOutput(res, toolNames) {
   const c = res && res.choices && res.choices[0];
   const m = (c && c.message) || {};
   const text = String((typeof m.content === "string" ? m.content : "") || (res && typeof res.response === "string" ? res.response : "") || "")
-    .replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    .replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/^[\s\S]*<\/think>/i, "").trim(); // its thinking is never shown, also when the opening tag is missing
   const raw = (Array.isArray(m.tool_calls) && m.tool_calls) || (res && Array.isArray(res.tool_calls) && res.tool_calls) || [];
   const calls = raw.map((t, i) => {
     const fn = t.function || t;

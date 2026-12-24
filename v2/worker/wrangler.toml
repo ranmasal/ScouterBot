@@ -60,9 +60,10 @@ CHAT_EXTRA_JSON = '{"chat_template_kwargs":{"enable_thinking":false}}'
 # "1" adds a 400-char raw model preview to the response diag. Debug only.
 DEBUG_DIAG = ""
 TEMPERATURE = "0.2"
-# Agent v3: an independent check of each answer that places a table from the records (fresh call, explicit criteria,
-# no memory of how the answer was made). "on" to enable; anything else turns it off. Costs one small call per answer.
-ANSWER_REVIEW = ""
+# Agent v3: the model reasons before it answers (2026-12-24). "on" or off. CHAT_EXTRA_JSON (thinking off) then applies only to
+# the retry after a failed attempt, and to everything that is not agent v3. Thinking is billed as output.
+AGENT_THINKING = "on"
+AGENT_THINKING_TIMEOUT_MS = "60000"
 # Optional: comma-separated extension id(s) allowed to call /api/*. Empty = any well-formed chrome-extension origin.
 # Set it after loading the extension (chrome://extensions shows the id).
 ALLOWED_EXTENSION_IDS = "ghicmmeoggijcobelkfdelehkdjgmogj"

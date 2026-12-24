@@ -506,7 +506,7 @@ export function runUnitTool(lib, name, args, n) {
   const body = result.columns.length ? [result.columns.join('\t'), ...lines].join('\n') : '';
   const more = (cut ? `\n(${cut} row(s) cut short here (…) to fit; the leader's table has them whole. Narrow the settings (a status, an item) to see them in full.)` : '')
     + (result.rows.length > shown ? `\n(${result.rows.length - shown} more row(s) are in the leader's table; they are not shown to you. Narrow the settings to see them.)` : '');
-  const how = result.rows.length ? `\nTo show the leader this table, put [[result ${n}]] in your reply. Place it only if its rows are the answer; if it also holds rows that are not (other statuses, Scouts you are not naming), call the tool again with settings that keep only the answer, and place that result.` : '';
+  const how = result.rows.length ? `\nTo show the leader this table, put [[result ${n}]] in your reply.` : '';
   return { n, result, text: `${head}${result.note ? `\n${result.note}` : ''}${body ? `\n${body}` : ''}${more}${how}` };
 }
 

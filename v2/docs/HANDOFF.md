@@ -7,7 +7,19 @@ forth against a static set of questions, and rules ignored. They are right: core
   answers (about 65% of the repeated lookups since 12-17 began right after one of our checks).
 - **REJECTED by the leader, do not propose again:** a design in which the AI only picks a lookup and code shows the table. ScouterBot is AI-forward by
   design: it should feel human and reason about what is true and what is not; a lookup table is no better than Excel's VLOOKUP.
-- **Direction now (not approved yet):** get OUR code out of the AI's way. The AI reasons over the records and answers in its own words; only true
+- **BUILT 2026-12-24 ("I need you to build the actual bot I'm asking for"), NOT DEPLOYED (live Worker is 8ca31f52), never run with the live AI:**
+  1. The model reasons: `AGENT_THINKING = "on"`. Its thinking had been off since 11-26, chosen on one policy question. The retry has it off.
+  2. When a check sends an answer back, the model now SEES its own answer. Before, only the complaint was sent, so it started over: the
+     likely cause of the lost details and many repeated lookups.
+  3. The "typed" and "place" checks, the narrowing advice and the off-by-default review call are gone. Nothing about layout is sent back.
+  4. Guardrails on facts: made-up Scouts, wrong ranks, numbers (its own counts are allowed), and new `wrongScoutFacts` (a number or rank that is
+     not that Scout's). If it stays wrong, the leader is told in the answer. On 419 saved answers `wrongScoutFacts` flagged 7 FAILs and 1 PASS, and
+     that PASS was wrong (S3 given 97%, his is 89).
+  5. Short answers without a lookup are now sent to look first too (the 0 of 4 texting answers).
+  6. Shorter, person-to-person instructions: reason, say what is true, own words; tables back the answer up.
+  Worker 133/133, extension 117/117, tools-check both troops. Unknown until live: cost and time with thinking (one request could pass the
+  extension's 110 s limit), and whether it answers better. Next: the leader's yes to a deploy and one breakage check, then their own questions.
+- **The idea behind it:** get OUR code out of the AI's way. The AI reasons over the records and answers in its own words; only true
   guardrails stay (made-up Scouts, wrong ranks, numbers not in the records, policy without a source, privacy, orders from page text), and
   they tell the AI which fact is wrong so it can think again. The formatting checks go. Score it once, old against new, on questions Claude
   has never seen.

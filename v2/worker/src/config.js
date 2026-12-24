@@ -34,7 +34,8 @@ export function getConfig(env = {}) {
     debugDiag: String(env.DEBUG_DIAG || "") === "1",
     allowedExtensionIds: String(env.ALLOWED_EXTENSION_IDS ?? "").split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean),
     temperature: num(env.TEMPERATURE, 0.2),
-    // Agent v3: an independent check of each unit answer by a fresh model call with explicit criteria (2026-12-14). "on" or off.
-    answerReview: String(env.ANSWER_REVIEW || "") === "on",
+    // Agent v3: the model reasons before it answers (2026-12-24). "on" or off; the retry after a failed attempt never does.
+    agentThinking: String(env.AGENT_THINKING || "") === "on",
+    agentThinkingTimeoutMs: num(env.AGENT_THINKING_TIMEOUT_MS, 60000),
   };
 }
