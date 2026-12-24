@@ -180,10 +180,15 @@ have not started; S11 and S15 (awaiting approval, so not earned) were only in th
 Try 3 also said "11 Scouts" and was graded PASS. Live uses in all: 5, of which 1 right. The code is in f99e176. The extension can still draw
 `[[result n: S3, S6]]`; nothing writes it now. Known cost of undoing: the "typed" check can again spoil a right draft (3 seen on 12-24).
 If this is taken up again, something else than cutting tables. Meter 12-24: about 2,385.
-**"CLOSEST" RULE BUILT 12-24, NOT DEPLOYED (live Worker is ee1193c9):** rank_progress's order_by now says that fewest steps left is what leaders mean by
+**"CLOSEST" RULE LIVE AND KEPT 12-24 (Worker 8ca31f52):** rank_progress's order_by now says that fewest steps left is what leaders mean by
 closest to the next rank (Worker), and a result sorted by percent says so too (extension). Since 12-17 the last sort was percent in 9 of 17
 answers. Real exports: the full list by steps left passes on both troops, by percent fails on both. Worker 131/131, extension 117/117, tools-check,
-selftest. Next (needs a yes, ~600): deploy; closest_not_life x4; READ them; keep if the AI sorts by steps left.
+selftest. Live
+(runs `20261224-171122`, `-171124`, ~570 neurons): 4/4, every lookup by steps left (3 full lists, one top 10). Before, 12-17 to 12-24: 9 of 17
+passed. READ: the tables are right, but the words around them still slip in 2 of 4: "S22 is excluded" (it is in the table); "Board of Review approved"
+for S8 and S3 (it is the conference), plus "the records do not hold the names". Meter 12-24: 2,959.
+**NEXT:** six behavior changes went live on 12-23 and 12-24, each tested only on its own questions. Before calling the version better: the full core run
+(15 x 3) on a fresh day, with the leader's yes. After that: words that contradict the table beside them.
 **Then:** the leader's rule is that "closest" means fewest steps left; the AI sorts by percent. Say so where rank_progress describes order_by.
 **Also built 12-24 (extension only, not tested live):** both ready_bor answers added an unasked remark about Eagle and the council, from yesterday's
 note on that list. The note now appears only when a Scout is at the Eagle stage, and names that Scout.
