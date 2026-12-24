@@ -121,6 +121,8 @@ test('rank_readiness: conference vs board readiness from approved requirements o
   assert.ok(says('advancement_status', { item: 'Eagle', status: 'earned' }), 'also when no row matches');
   assert.ok(says('requirement_status', { item: 'Eagle' }));
   assert.ok(says('eagle_progress', {}));
+  assert.match(t.run('rank_progress', { order_by: 'percent approved' }), /"Closest to the next rank" means fewest steps left/);
+  assert.doesNotMatch(t.run('rank_progress', { order_by: 'steps left' }), /Sorted by percent/);
   assert.doesNotMatch(t.run('rank_progress', { next_step: 'board of review' }), /council/, 'nobody is at the Eagle stage, so nothing is said about it');
   // A Life Scout with every Eagle requirement but the board approved is not on that list, and the result says who.
   const { reqs: eagleReqs } = RANK_REQS['Eagle Scout Rank Requirements'] || RANK_REQS[Object.keys(RANK_REQS).find((k) => /^Eagle/.test(k))];

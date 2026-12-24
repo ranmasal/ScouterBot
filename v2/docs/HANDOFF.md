@@ -179,8 +179,11 @@ awaiting approval). Grader left alone.
 have not started; S11 and S15 (awaiting approval, so not earned) were only in the words, and in 2 of the 3 the lookup itself had the right 12 rows.
 Try 3 also said "11 Scouts" and was graded PASS. Live uses in all: 5, of which 1 right. The code is in f99e176. The extension can still draw
 `[[result n: S3, S6]]`; nothing writes it now. Known cost of undoing: the "typed" check can again spoil a right draft (3 seen on 12-24).
-If this is taken up again, something else than cutting tables. **NEXT, its own change:** the leader's "closest" rule (fewest steps left)
-where rank_progress describes order_by. Meter 12-24: about 2,385.
+If this is taken up again, something else than cutting tables. Meter 12-24: about 2,385.
+**"CLOSEST" RULE BUILT 12-24, NOT DEPLOYED (live Worker is ee1193c9):** rank_progress's order_by now says that fewest steps left is what leaders mean by
+closest to the next rank (Worker), and a result sorted by percent says so too (extension). Since 12-17 the last sort was percent in 9 of 17
+answers. Real exports: the full list by steps left passes on both troops, by percent fails on both. Worker 131/131, extension 117/117, tools-check,
+selftest. Next (needs a yes, ~600): deploy; closest_not_life x4; READ them; keep if the AI sorts by steps left.
 **Then:** the leader's rule is that "closest" means fewest steps left; the AI sorts by percent. Say so where rank_progress describes order_by.
 **Also built 12-24 (extension only, not tested live):** both ready_bor answers added an unasked remark about Eagle and the council, from yesterday's
 note on that list. The note now appears only when a Scout is at the Eagle stage, and names that Scout.

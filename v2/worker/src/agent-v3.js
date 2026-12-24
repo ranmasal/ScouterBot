@@ -82,7 +82,7 @@ export const TOOLS3 = [
     min_percent: { type: "number", description: "Only Scouts at or above this percent approved" },
     with_progress_only: { type: "boolean", description: "Only Scouts with at least one requirement approved" },
     scouts: s("Only these Scout codes, comma-separated"),
-    order_by: s("steps left | percent approved"), limit: { type: "number", description: "How many rows" },
+    order_by: s("steps left (fewest first: this is what leaders mean by closest to the next rank) | percent approved (highest first)"), limit: { type: "number", description: "How many rows" },
   }),
   fn("court_of_honor", "What to buy for a Court of Honor, by the unit's rules (Cub Scout items and a pending Eagle's Eagle items are left out of a regular one and listed in the note).", { kind: s("regular | eagle") }),
   fn("counts", "Counts of what has been earned (approved): per Scout, or Scouts per item.", {

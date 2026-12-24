@@ -254,8 +254,11 @@ function rankProgress(lib, a) {
   // A Scout at the Eagle stage is never on the board of review list: named when there is one. Said every time, it made the
   // AI add a remark about Eagle that nobody asked for (live 2026-12-24, both answers).
   const atCouncil = ns === 'board of review' ? lib.select("SELECT scout FROM rank_readiness WHERE is_next_rank = 1 AND next_step = 'eagle application to council' ORDER BY CAST(SUBSTR(scout, 2) AS INT)", []).rows.map((x) => x[0]) : [];
+  // The leader's rule (2026-12-18): closest to the next rank = fewest steps left. By percent, a Scout with 8 steps left can
+  // come before one with 2.
+  const byPercent = !/step/i.test(a.order_by || '') && /percent|pct/i.test(a.order_by || '');
   return { ...r, lead: 8, title: `Progress toward next rank${ns ? ` (next step: ${ns})` : ''}`,
-    note: `steps_left counts every requirement not yet approved, including the Scoutmaster conference and board of review. percent_approved counts approved requirements only (completed = awaiting approval does not count). scoutmaster_conference and board_of_review give their status for the rank being worked on.${atCouncil.length ? ` Not in this list: ${atCouncil.join(', ')}, whose next step is the Eagle Scout Application to the council.` : ''}` };
+    note: `steps_left counts every requirement not yet approved, including the Scoutmaster conference and board of review. percent_approved counts approved requirements only (completed = awaiting approval does not count). scoutmaster_conference and board_of_review give their status for the rank being worked on.${byPercent ? ' Sorted by percent approved, highest first. "Closest to the next rank" means fewest steps left, which is order_by "steps left".' : ''}${atCouncil.length ? ` Not in this list: ${atCouncil.join(', ')}, whose next step is the Eagle Scout Application to the council.` : ''}` };
 }
 
 /** What to buy for a Court of Honor, by the leader's rules (2026-12-07). */

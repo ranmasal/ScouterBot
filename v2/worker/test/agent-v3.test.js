@@ -25,6 +25,7 @@ test("v3: instructions give purpose, information, guardrails; no answer template
   assert.match(AGENT3_SYSTEM, /Eagle is different[^\n]*go through the council/, "the leader's rule, whatever is looked up (live 2026-12-23)");
   assert.match(AGENT3_SYSTEM, /Never ask the leader for something the records hold/);
   assert.ok(!/Totin|Court of Honor:|example answer/i.test(AGENT3_SYSTEM.replace(/court_of_honor: what to buy/, "")));
+  assert.match(TOOLS3.find((t) => t.function.name === "rank_progress").function.parameters.properties.order_by.description, /steps left \(fewest first: [^)]*closest to the next rank/, "the leader's rule, 2026-12-18");
   const names = TOOLS3.map((t) => t.function.name);
   for (const n of ["troop_roster", "advancement_status", "requirement_status", "rank_progress", "court_of_honor", "counts", "query_unit_data", "search_official_guides"]) assert.ok(names.includes(n), n);
 });
