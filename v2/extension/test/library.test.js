@@ -108,9 +108,9 @@ test('rank_readiness: conference vs board readiness from approved requirements o
   const ask = (extra) => { lib.loadAdvancements([...rows, ...extra].join('\n')); const t = unitTools3(lib); return [t.run('rank_progress', {}), t]; };
   const row = (n, ok) => `1,Alex,Avery,Tenderfoot Rank Requirements,${n},2022,03/05/2025,${ok},False`;
   const last = (text) => text.split('\n').find((l) => l.startsWith('S1\t')).split('\t').slice(-3);
-  assert.deepEqual(last(ask([])[0]), ['scoutmaster conference', 'not done', 'not done']);
+  assert.deepEqual(last(ask([])[0]), ['scoutmaster conference', 'conference not done', 'board not done']);
   const [text, t] = ask([row(conf, 'True')]);
-  assert.deepEqual(last(text), ['board of review', 'approved', 'not done']);
+  assert.deepEqual(last(text), ['board of review', 'conference approved', 'board not done']);
   assert.match(text, /scoutmaster_conference\tboard_of_review/);
   assert.doesNotMatch(text, /council/, 'the council note is for Eagle only');
   const shown = t.place('[[result 1]]').split('\n').find((l) => /^\|-/.test(l));

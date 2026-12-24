@@ -230,7 +230,8 @@ function requirementStatus(lib, a) {
 /**
  * Each Scout's next rank: what is approved, awaiting approval and left, steps left, percent, next step, and the status of
  * the conference and the board. Those two were not in the result, so the model told leaders it could not check them
- * (live 2026-12-22 and -23). The leader's table opens them with "Show all columns" (lead: the first 8 columns).
+ * (live 2026-12-22 and -23). Each cell names itself: next_step "board of review" beside a bare "approved" (the conference's)
+ * was read as "board of review approved" in 3 of 15 answers (live 2026-12-24). The leader's table opens them with "Show all columns" (lead: the first 8 columns).
  */
 function rankProgress(lib, a) {
   const words = (col) => `CASE ${col} ${Object.entries(REQ_WORDS).map(([k, v]) => `WHEN '${k}' THEN '${v}'`).join(' ')} ELSE ${col} END`;
@@ -249,7 +250,7 @@ function rankProgress(lib, a) {
   const limit = Number(a.limit) > 0 ? ` LIMIT ${Math.min(200, Math.floor(Number(a.limit)))}` : '';
   const r = lib.select(`SELECT r.scout, COALESCE(r.current_rank, 'no rank yet') AS current_rank, r.rank AS working_on, r.approved, r.completed AS awaiting_approval,
       r.requirements - r.approved AS steps_left, r.pct_approved AS percent_approved, r.next_step,
-      ${words('r.conference')} AS scoutmaster_conference, COALESCE(${words('r.board')}, 'none for this rank') AS board_of_review
+      'conference ' || ${words('r.conference')} AS scoutmaster_conference, COALESCE('board ' || ${words('r.board')}, 'none for this rank') AS board_of_review
     FROM rank_readiness r WHERE ${where.join(' AND ')} ORDER BY ${order}${limit}`, params);
   // A Scout at the Eagle stage is never on the board of review list: named when there is one. Said every time, it made the
   // AI add a remark about Eagle that nobody asked for (live 2026-12-24, both answers).

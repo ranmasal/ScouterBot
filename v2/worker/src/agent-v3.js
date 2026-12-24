@@ -142,6 +142,10 @@ async function think(deps, messages, final) {
       const thinks = cfg.agentThinking && i === 0;
       const res = await withTimeout(deps.ai.run(model, { messages: msgs, ...(final ? {} : { tools: TOOLS3 }), max_tokens: thinks ? 4000 : 1500, temperature: 0.2, ...(thinks ? {} : cfg.chatExtra || {}) }), thinks ? cfg.agentThinkingTimeoutMs || 60000 : cfg.agentTimeoutMs || 40000);
       const out = readModelOutput(res, TOOL_NAMES3);
+      // How much it reasoned (a length, never the text): whether thinking really happens cannot be seen otherwise.
+      const msg = (res && res.choices && res.choices[0] && res.choices[0].message) || {};
+      out.thought = String(msg.reasoning_content || msg.reasoning || "").length || (/^([\s\S]*)<\/think>/i.exec(String(msg.content || "")) || ["", ""])[1].length;
+      out.retried = i > 0;
       if (out.text || out.calls.length) return out;
       last = new Error("empty");
     } catch (e) { last = e; trail.push(`${i ? "retry" : "main"}:${String((e && e.message) || e).slice(0, 60)}`); }
@@ -255,7 +259,10 @@ export function countsFrom(questionMessages) {
     const width = lines[h].split("\t").length, at = lines[h].split("\t").indexOf("scout");
     const rows = lines.slice(h + 1).map((l) => l.split("\t")).filter((c) => c.length === width);
     out.add(rows.length);
-    const count = (rs) => { out.add(rs.length); if (at >= 0) out.add(new Set(rs.map((c) => c[at])).size); };
+    // Also everyone else ("the 25 Scouts who are not Eagle"): questioned for that count, a right answer went round in circles
+    // until its lookups ran out (live 2026-12-24, 907 neurons).
+    const scoutsIn = (rs) => (at >= 0 ? new Set(rs.map((c) => c[at])).size : 0), all = scoutsIn(rows);
+    const count = (rs) => { out.add(rs.length); out.add(rows.length - rs.length); if (at >= 0) { out.add(scoutsIn(rs)); out.add(all - scoutsIn(rs)); } };
     count(rows);
     for (let i = 0; i < width; i++) {
       const by = new Map();
@@ -368,6 +375,7 @@ export async function handleAgent3(deps, b, ip) {
     return r ? Number(r[1]) : null;
   };
   const nudged = new Set();
+  const thinking = []; // per model call: how many characters it reasoned, and whether it was the retry (no text)
   let repeats = 0;
   let lastRepeated = null; // the result a repeated lookup already had
   const push = (m) => { messages.push(m); added.push(m); };
@@ -382,7 +390,7 @@ export async function handleAgent3(deps, b, ip) {
     const q = messages.slice(qStart);
     const final = n >= MAX_CALLS - 1 || repeats >= 2;
     let out;
-    try { out = await think(deps, messages, final); }
+    try { out = await think(deps, messages, final); thinking.push({ chars: out.thought, retried: out.retried }); }
     catch (e) {
       if ((e.trail || []).some((t) => isAllocationError(t))) return { status: 429, body: { error: { code: "rate_limited", message: "ScouterBot's free daily AI allowance is used up. It resets at 00:00 UTC.", scope: "global", retryAfterSeconds: secondsToReset(now()) } } };
       return { status: 502, body: { error: { code: "upstream", message: "The AI model did not answer. Please try again." } } };
@@ -481,7 +489,7 @@ export async function handleAgent3(deps, b, ip) {
       if (facts.length) out.text += `\n\n(ScouterBot: please check this against Scoutbook. The records I looked up do not support: ${facts.flatMap(([, w]) => w).slice(0, 5).join("; ").replace(/ you looked up( for this question)?/g, " I looked up")}.)`;
       const { text } = sanitizeCitations(out.text.replace(/\[\s*source\s+(\d{1,2})\s*\]/gi, "[$1]"), sources.map((x) => x.id));
       const cited = new Set([...text.matchAll(/(?<!\[)\[(\d{1,2})\](?!\])/g)].map((x) => Number(x[1])));
-      return { status: 200, body: { reply: text, sources: sources.filter((x) => cited.has(x.id)), added, remainingToday: rl.remaining } };
+      return { status: 200, body: { reply: text, sources: sources.filter((x) => cited.has(x.id)), added, thinking, remainingToday: rl.remaining } };
     }
     push({ role: "assistant", content: out.text, tool_calls: out.calls });
     const browser = [];
@@ -523,7 +531,7 @@ export async function handleAgent3(deps, b, ip) {
       }
       push({ role: "tool", tool_call_id: c.id, name: c.function.name, content });
     }
-    if (browser.length) return { status: 200, body: { toolCalls: browser.map((c) => ({ id: c.id, name: c.function.name, arguments: c.function.arguments })), added, sources, remainingToday: rl.remaining } };
+    if (browser.length) return { status: 200, body: { toolCalls: browser.map((c) => ({ id: c.id, name: c.function.name, arguments: c.function.arguments })), added, thinking, sources, remainingToday: rl.remaining } };
   }
   return { status: 502, body: { error: { code: "upstream", message: "ScouterBot could not finish that question. Please try asking it more simply." } } };
 }

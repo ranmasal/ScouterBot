@@ -7,7 +7,15 @@ forth against a static set of questions, and rules ignored. They are right: core
   answers (about 65% of the repeated lookups since 12-17 began right after one of our checks).
 - **REJECTED by the leader, do not propose again:** a design in which the AI only picks a lookup and code shows the table. ScouterBot is AI-forward by
   design: it should feel human and reason about what is true and what is not; a lookup table is no better than Excel's VLOOKUP.
-- **BUILT 2026-12-24 ("I need you to build the actual bot I'm asking for"), NOT DEPLOYED (live Worker is 8ca31f52), never run with the live AI:**
+- **LIVE 2026-12-24 (Worker e784eb09), one breakage check: run `20261224-180339`, 15 questions once, 2,452 neurons, 12/15 graded.** No sign yet that it is
+  better: 80% against 82% on 12-17. READ: 8 right throughout; 6 right on the question with a wrong detail; 1 unfinished.
+  - Wrong details: "board of review approved" for S3 and S8 (3 answers; it is the conference); S26 "more than twice" the next (52 against 42);
+    S14 "11" waiting (12); Scoutbook "completed" for the Eagle board only after the council. Two graded FAILs (ready_smc, smc_all_approved) have the right main answer.
+  - Unfinished: eagle_req_not_started, 907 neurons, 237 s: OUR number check questioned a right "25 Scouts" and it went in circles.
+  - Times 5 to 62 s otherwise. Cost near the old average (about 110 without the 907), so **it is NOT known whether it really reasons**.
+  **BUILT after it, NOT live:** the rank tool's cells name themselves ("conference approved", "board not done"; extension); counts of everyone else
+  are allowed; each reply says how many characters the model reasoned (never the text), so the next run shows it. Worker 133/133, extension 117/117.
+- **What was built 2026-12-24 ("I need you to build the actual bot I'm asking for"):**
   1. The model reasons: `AGENT_THINKING = "on"`. Its thinking had been off since 11-26, chosen on one policy question. The retry has it off.
   2. When a check sends an answer back, the model now SEES its own answer. Before, only the complaint was sent, so it started over: the
      likely cause of the lost details and many repeated lookups.

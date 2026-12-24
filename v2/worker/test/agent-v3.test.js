@@ -137,7 +137,10 @@ test("v3: numbers and ranks given for a Scout have to be his (tables and sentenc
 
 test("v3: the AI may count for itself; a count the rows do not give is still questioned", async () => {
   const rows = { ...result, content: "RESULT 1: Requirements (5 row(s))\nscout\trank\tstatus\nS2\tStar\tcompleted\nS2\tStar\tcompleted\nS2\tLife\tcompleted\nS6\tStar\tcompleted\nS7\tLife\tapproved" };
-  assert.deepEqual([...countsFrom([rows])].sort(), [1, 2, 3, 4, 5]);
+  assert.deepEqual([...countsFrom([rows])].sort(), [0, 1, 2, 3, 4, 5]);
+  // "The 25 Scouts who are not Eagle", from a list of 26 with one Eagle (live 2026-12-24).
+  const unit = { ...result, content: `RESULT 1: Roster (26 row(s))\nscout\tcurrent_rank\n${Array.from({ length: 26 }, (_, i) => `S${i + 1}\t${i ? "Life" : "Eagle"}`).join("\n")}` };
+  assert.ok(countsFrom([unit]).has(25));
   const d = deps([say("3 Scouts have something here, 2 Scouts of them for Star.")]);
   await handleAgent3(d, body([Q, asked, rows]), "ip");
   assert.equal(d.seen.length, 1);
@@ -155,6 +158,9 @@ test("v3: the model thinks first; an attempt that fails is retried without think
   assert.equal(d.seen[0].max_tokens, 4000);
   assert.deepEqual(d.seen[1].chat_template_kwargs, off.chat_template_kwargs);
   assert.match(r.body.reply, /^S2 has not started it\./);
+  assert.deepEqual(r.body.thinking, [{ chars: 0, retried: true }]);
+  const thought = await handleAgent3(deps([{ choices: [{ message: { content: "S2 has not started it.", reasoning_content: "S2: not started." } }] }]), body([Q, asked, result]), "ip");
+  assert.deepEqual(thought.body.thinking, [{ chars: 16, retried: false }], "how much it reasoned, never what");
   for (const t of ["<think>S9 maybe?</think>S2 has not started it.", "S9 maybe? Let me see.</think>\nS2 has not started it."]) assert.match((await handleAgent3(deps([say(t)]), body([Q, asked, result]), "ip")).body.reply, /^S2 has not started it\./);
 });
 
