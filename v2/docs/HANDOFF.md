@@ -155,7 +155,7 @@ typed tables still go back. Rejected replies come back as `drafts`, kept in the 
 Runs `20261224-155621`, `-155623`, `-155647` (~370 neurons): ready_bor 2/2 (69 neurons each, average before 191), one lookup, no check; comm8 1/2 (73 and 159).
 **The comm8 FAIL is ours:** the draft was right (5 Scouts, S8 named as awaiting approval); the "typed" check sent it back and the AI placed
 the whole 6-row result, S8 included. All 6 comm8 FAILs in 27 answers since 12-08 are that extra S8.
-**LIVE 12-24 (Worker 250eaf36): some rows of a result.** `[[result 1: S3, S6]]` draws only those Scouts' rows from the records and says
+**TRIED 12-24 AND UNDONE (see below): some rows of a result.** `[[result 1: S3, S6]]` draws only those Scouts' rows from the records and says
 "5 of the 6 rows of this lookup are shown". Code writes it when the AI types a table with some of the Scouts of a one-row-per-Scout result and places
 nothing; when it types some rows beside the whole result, it is sent back and told of the form. The Worker uses it only when the request says
 `pickRows: true` (the reloaded extension and the eval do), so an old extension never shows a raw marker. Replay of the rejected comm8 draft: right,
@@ -170,10 +170,17 @@ wrong use live and none right yet (the comm8 replay is right): WATCH it, and und
 **Totin' Chip again 12-24 (runs `20261224-170231`, `-170233`, ~365 neurons, 3 of 4 answers):** 2/3 graded. Picking was used once and right (12 of 26 rows,
 69 neurons, no check). The FAIL is ours: the draft listed 10 and named S11 and S15 as awaiting approval; the "typed" check sent it back and
 those two were gone. Third time a right draft was spoiled that way today.
-**BUILT 12-24, NOT DEPLOYED (live Worker is 250eaf36):** some rows typed beside the whole placed result are no longer sent back: the typed Scouts' rows are
+**ALSO TRIED AND UNDONE 12-24:** some rows typed beside the whole placed result are no longer sent back: the typed Scouts' rows are
 drawn, or the whole result when the words give its count. Replay of the 4 saved drafts of these checks: all settled by code, no Scout lost.
 Read, all 4 are right; the grader passes 2 (it takes "S8 ... not on this list" as naming S8, and does not count S11 and S15 named as
-awaiting approval). Grader left alone. Worker 131/131. Next (needs a yes, ~500): deploy; totin_not x3, comm8 x2; READ them. Meter 12-24: 2,066.
+awaiting approval). Grader left alone.
+**ROW PICKING UNDONE 12-24 (live Worker ee1193c9 = the 5c76dee7 code, plus "[ [result 1] ]" read as the marker).** Last test (Worker efa588fb, runs
+`20261224-170458`, `-170500`, ~315 neurons): totin_not 1/3 graded, comm8 1/1 (picking not used). All 3 Totin' Chip tables were cut to the 10 Scouts who
+have not started; S11 and S15 (awaiting approval, so not earned) were only in the words, and in 2 of the 3 the lookup itself had the right 12 rows.
+Try 3 also said "11 Scouts" and was graded PASS. Live uses in all: 5, of which 1 right. The code is in f99e176. The extension can still draw
+`[[result n: S3, S6]]`; nothing writes it now. Known cost of undoing: the "typed" check can again spoil a right draft (3 seen on 12-24).
+If this is taken up again, something else than cutting tables. **NEXT, its own change:** the leader's "closest" rule (fewest steps left)
+where rank_progress describes order_by. Meter 12-24: about 2,385.
 **Then:** the leader's rule is that "closest" means fewest steps left; the AI sorts by percent. Say so where rank_progress describes order_by.
 **Also built 12-24 (extension only, not tested live):** both ready_bor answers added an unasked remark about Eagle and the council, from yesterday's
 note on that list. The note now appears only when a Scout is at the Eagle stage, and names that Scout.

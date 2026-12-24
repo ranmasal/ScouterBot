@@ -253,11 +253,6 @@ export async function searchGuides(deps, query, leaderWords = "") {
   return out;
 }
 
-// A result placed in a reply: [[result 2]], or only some of its Scouts: [[result 2: S3, S6]] (the extension draws those rows
-// from the kept result). The second form is used only with an extension that says it can draw it (body.pickRows).
-const MARK = /\[\[\s*result\s+(\d+)\s*(?::([^\]]*))?\]\]/gi;
-const marksIn = (reply) => [...String(reply).matchAll(MARK)].map((x) => ({ id: Number(x[1]), pick: x[2] ? new Set(x[2].match(/\bS\d{1,3}\b/g) || []) : null }));
-
 /** The Scouts of each result the model has seen whole: [{ id, tool, scouts: Set, rows }]. */
 function scoutResults(questionMessages) {
   const out = [];
@@ -276,36 +271,16 @@ function scoutResults(questionMessages) {
 /** A reply that names the Scouts of a result without placing it, with the result placed by code; else null.
  *  Sent back to do it itself, the model mostly ran the same lookup again: 53 of the 82 answers with a repeated lookup
  *  (12-17 to 12-23) began to repeat right after that check, and in 82 of 101 the right table was there all along.
- *  Only when it is certain: the same Scouts and as many rows as one tool's result, each result seen whole.
- *  pickRows: a typed table with SOME of the Scouts of a one-row-per-Scout result becomes just those rows (12-24: the draft listed
- *  the right 5 of 6 Scouts, was sent back, and came back with the whole result, S8 included: every comm8 failure). */
-export function withResultPlaced(reply, questionMessages, pickRows = false) {
+ *  Only when it is certain: the same Scouts and as many rows as one tool's result, each result seen whole. */
+export function withResultPlaced(reply, questionMessages) {
+  if (/\[\[\s*result/i.test(reply)) return null;
   const typed = typedScoutRows(reply);
-  // The counts the words give; a table's own cells do not count.
-  const says = new Set((String(reply).split("\n").filter((l) => !/^\s*\|/.test(l)).join("\n").replace(MARK, " ").match(/\b\d+\b/g) || []).map(Number));
-  const marks = marksIn(reply);
-  if (marks.length) {
-    // Some rows typed beside the whole result. Sent back, the AI lost what its draft had right (12-24: Communication 8 and
-    // Totin' Chip). Settled here: the words give the whole result's count, then all of it; else the rows it typed.
-    const r = marks.length === 1 && !marks[0].pick && scoutResults(questionMessages).find((x) => x.id === marks[0].id);
-    const some = [...new Set(typed.map((l) => l.match(/\bS\d{1,3}\b/)[0]))];
-    if (!pickRows || !r || !some.length || some.length !== typed.length || r.rows !== r.scouts.size || some.length >= r.rows || !some.every((c) => r.scouts.has(c))) return null;
-    return withoutTypedTables(says.has(r.rows) ? String(reply) : String(reply).replace(MARK, `[[result ${r.id}: ${some.join(", ")}]]`));
-  }
   const codes = (typed.length ? typed.map((l) => l.match(/\bS\d{1,3}\b/)[0]) : String(reply).match(/\bS\d{1,3}\b/g)) || [];
   const named = new Set(codes);
   if (!named.size) return null;
-  const seen = scoutResults(questionMessages);
-  let same = seen.filter((r) => r.scouts.size === named.size && [...named].every((c) => r.scouts.has(c)) && r.rows === (typed.length || named.size));
-  let some = "";
-  if (!same.length && pickRows && typed.length === named.size) {
-    // Not when the words give the count of the whole result ("12 Scouts have not earned it", with 10 typed): it means all of them.
-    if (seen.some((r) => r.scouts.size > named.size && says.has(r.rows) && [...named].every((c) => r.scouts.has(c)))) return null;
-    same = seen.filter((r) => r.rows === r.scouts.size && r.scouts.size > named.size && [...named].every((c) => r.scouts.has(c))).sort((a, b) => b.rows - a.rows || a.id - b.id);
-    some = `: ${[...named].join(", ")}`;
-  }
+  const same = scoutResults(questionMessages).filter((r) => r.scouts.size === named.size && [...named].every((c) => r.scouts.has(c)) && r.rows === (typed.length || named.size));
   if (!same.length || new Set(same.map((r) => r.tool)).size > 1) return null;
-  const mark = `[[result ${same[same.length - 1].id}${some}]]`;
+  const mark = `[[result ${same[same.length - 1].id}]]`;
   if (!typed.length) return `${String(reply).trimEnd()}\n\n${mark}`;
   // The marker takes the place of the first typed table; every typed table of Scouts goes.
   const lines = String(reply).split("\n");
@@ -319,9 +294,9 @@ export function withResultPlaced(reply, questionMessages, pickRows = false) {
  *  that places nothing gets the "place" check first: the model had it right and was told to try again (live 2026-12-24:
  *  3 of 7 answers; one of them talked itself out of a right answer). */
 export function typedIsCopy(reply, questionMessages) {
-  const marks = marksIn(reply), sameSet = (a, b) => a.size === b.size && [...a].every((c) => b.has(c));
+  const placed = new Set([...String(reply).matchAll(/\[\[\s*result\s+(\d+)\s*\]\]/gi)].map((x) => Number(x[1])));
   const typed = new Set(typedScoutRows(reply).map((l) => l.match(/\bS\d{1,3}\b/)[0]));
-  return typed.size > 0 && marks.some((m) => (m.pick ? sameSet(typed, m.pick) : scoutResults(questionMessages).some((r) => r.id === m.id && sameSet(typed, r.scouts))));
+  return typed.size > 0 && scoutResults(questionMessages).some((r) => placed.has(r.id) && r.scouts.size === typed.size && [...typed].every((c) => r.scouts.has(c)));
 }
 
 export async function handleAgent3(deps, b, ip) {
@@ -381,7 +356,7 @@ export async function handleAgent3(deps, b, ip) {
       const its = settings.length ? settings.join("; ") : "status, scouts, exclude_current_rank, limit, ...";
       const results = new Set(ids);
       // "[ [result 1] ]" is meant as the marker (live 2026-12-24: the leader would have seen it as text).
-      out.text = out.text.replace(/\[\s*\[(\s*result\s+\d+\s*(?::[^\]]*)?)\]\s*\]/gi, "[[$1]]");
+      out.text = out.text.replace(/\[\s*\[(\s*result\s+\d+\s*)\]\s*\]/gi, "[[$1]]");
       draft = out.text;
       const available = ids.length ? ` (available: ${ids.join(", ")})` : "";
       // Re-running narrower is only advice when a result came from a tool that can be narrowed.
@@ -412,9 +387,8 @@ export async function handleAgent3(deps, b, ip) {
         return { status: 200, body: { reply: "I could not answer this. I looked, but did not reach an answer I can show you from the records or the official guides. That is a limit on my side; it says nothing about your Scouts or what Scoutbook holds.", sources: [], added, drafts, remainingToday: rl.remaining } };
       const spare = n < MAX_CALLS - 2;
       const tools = q.filter((m) => m.role === "tool");
-      out.text = withResultPlaced(out.text, q, b.pickRows === true) || out.text;
-      const placed = marksIn(out.text).map((m) => m.id);
-      const some = b.pickRows === true ? " To show only some Scouts of a result, name them: [[result n: S3, S6]]." : "";
+      out.text = withResultPlaced(out.text, q) || out.text;
+      const placed = [...out.text.matchAll(/\[\[\s*result\s+(\d+)\s*\]\]/gi)].map((x) => Number(x[1]));
       // Asking the leader before looking: the records hold the unit's data, the guides hold policy.
       if (spare && !tools.length && !nudged.has("ask") && /\?\s*$/.test(out.text.trim()) && out.text.length < 900) {
         nudge("ask", "you are asking the leader before looking anything up. The session records hold every Scout and their advancement, and the official sources hold policy: use the tools first. Ask the leader only about something no tool can tell you."); continue;
@@ -444,18 +418,18 @@ export async function handleAgent3(deps, b, ip) {
         nudge("scouts", `these Scout codes are not in any result for this question: ${stray.slice(0, 8).join(", ")}. Every fact about a Scout must come from a tool result; look it up or leave it out.`); continue;
       }
       if (spare && /\bS\d{1,3}\b/.test(out.text) && results.size && !placed.length && !nudged.has("place")) {
-        nudge("place", `show the leader the rows from the records with [[result n]] (available: ${[...results].join(", ")}); do not retype rows. Place a result only if its rows are the answer.${some} ${narrower}`); continue;
+        nudge("place", `show the leader the rows from the records with [[result n]] (available: ${[...results].join(", ")}); do not retype rows. Place a result only if its rows are the answer. ${narrower}`); continue;
       }
       // A table the model typed itself, with Scout codes in it: the leader's tables come from the records only.
       const typed = typedScoutRows(out.text);
       if (spare && typed.length && results.size && !nudged.has("typed") && !typedIsCopy(out.text, q)) {
-        nudge("typed", `your reply has a table you typed yourself with Scout rows (${typed.slice(0, 3).map((r) => `"${r.slice(0, 60)}"`).join("; ")}). Tables of Scouts are drawn from the records: take your table out and place [[result n]] instead (available: ${[...results].join(", ")}).${some}${narrowable ? ` If no result holds exactly the answer, call the tool again with the settings that keep only the answer (${its}).` : ""}`); continue;
+        nudge("typed", `your reply has a table you typed yourself with Scout rows (${typed.slice(0, 3).map((r) => `"${r.slice(0, 60)}"`).join("; ")}). Tables of Scouts are drawn from the records: take your table out and place [[result n]] instead (available: ${[...results].join(", ")}).${narrowable ? ` If no result holds exactly the answer, call the tool again with the settings that keep only the answer (${its}).` : ""}`); continue;
       }
       const missing = placed.filter((p) => !results.has(p));
       if (spare && missing.length && !nudged.has("missing")) { nudge("missing", `there is no result ${missing.join(", ")} for this question; use one of: ${[...results].join(", ") || "none (look it up first)"}.`); continue; }
       const ranks = wrongRankClaims(out.text, q);
       if (spare && ranks.length && !nudged.has("ranks")) { nudge("ranks", `rank stated wrongly: ${ranks.slice(0, 5).join("; ")}. A Scout's rank is current_rank; the rank he is working on is not his rank.`); continue; }
-      const numbers = ungroundedNumbers(out.text.replace(MARK, " "), q);
+      const numbers = ungroundedNumbers(out.text.replace(/\[\[\s*result\s+\d+\s*\]\]/gi, " "), q);
       if (spare && numbers.length && !nudged.has("numbers")) { nudge("numbers", `these numbers are not in any result for this question: ${numbers.slice(0, 8).join(", ")}. Take counts from the results (each result says how many rows it has), do not calculate them.`); continue; }
       // An independent check before the leader sees it: a fresh call that never saw how the answer was made compares the
       // question with the placed tables and the words, by explicit criteria (2026-12-14; Anthropic's context-engineering
