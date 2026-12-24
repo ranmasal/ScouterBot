@@ -98,12 +98,14 @@ if (/\bgit\b[^;&|\n]*\spush\b/.test(bare)) {
   // Name words from the leader's own report files. Only counts and places are printed, never the names.
   const down = join(homedir(), 'Downloads');
   const files = existsSync(down) ? readdirSync(down).filter((f) => /^Troop[ _]?\d*.*\.csv$/i.test(f)) : [];
-  const names = new Set();
+  const names = new Set(), people = new Set();
   for (const f of files) {
     const rows = readFileSync(join(down, f), 'utf8').split(/\r?\n/).map((l) => (l.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || []).map((c) => c.replace(/,$/, '').replace(/^"|"$/g, '').trim()));
     const h = rows.findIndex((r) => r.some((c) => /first ?name|last ?name/i.test(c)));
     if (h < 0) continue;
     const cols = rows[h].map((c, i) => (/first ?name|last ?name|nick ?name|approved by|completed by|counselor/i.test(c) && !/date|approved$/i.test(c) ? i : -1)).filter((i) => i >= 0);
+    const fi = rows[h].findIndex((c) => /first ?name/i.test(c)), li = rows[h].findIndex((c) => /last ?name/i.test(c));
+    if (fi >= 0 && li >= 0) for (const r of rows.slice(h + 1)) if (r[fi] && r[li]) people.add(`${r[fi]}|${r[li]}`.toLowerCase());
     for (const r of rows.slice(h + 1)) for (const i of cols) for (const w of String(r[i] || '').match(/[A-Za-z][A-Za-z'-]{3,}/g) || []) names.add(w.toLowerCase());
   }
   for (const w of ['true', 'false', 'none', 'null', 'troop', 'scout', 'council', 'leader', 'unit']) names.delete(w);
@@ -113,6 +115,10 @@ if (/\bgit\b[^;&|\n]*\spush\b/.test(bare)) {
   for (const l of added) for (const w of l.toLowerCase().match(/[a-z][a-z'-]{3,}/g) || []) if (names.has(w)) hits.add(w);
   // An ordinary word that is also someone's name ("grant", "young") is already all over the public files; a new one is not.
   const fresh = [...hits].filter((w) => !(git('grep', '-liw', '-e', w, '@{u}', '--', '..') || '').trim());
+  // A first and last name side by side is a person, however ordinary the words are ("Will Young").
+  const flat = ` ${added.join(' ').toLowerCase().replace(/[^a-z'-]+/g, ' ')} `;
+  const whole = [...people].filter((p) => { const [f, l] = p.split('|').map((x) => x.replace(/[^a-z'-]+/g, ' ').trim()); return f && l && (flat.includes(` ${f} ${l} `) || flat.includes(` ${l} ${f} `)); }).length;
+  if (whole) refuse(`${whole} full name(s) from the troop's reports are in what would be pushed (not shown here). Replace them with Scout codes or made-up names.`);
   if (fresh.length) refuse(`${fresh.length} word(s) in what would be pushed match a name in the troop's reports (not shown here). Replace them with Scout codes or made-up names.`);
   const token = existsSync(join(ROOT, 'worker', '.scouterbot-secrets.txt')) ? (readFileSync(join(ROOT, 'worker', '.scouterbot-secrets.txt'), 'utf8').match(/=\s*(\S{12,})/g) || []).map((x) => x.replace(/^=\s*/, '')) : [];
   if (token.some((k) => diff.includes(k))) refuse('the admin token is in what would be pushed.');
