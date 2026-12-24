@@ -159,6 +159,10 @@ test("v3: a typed table with some Scouts of a result becomes just those rows, if
   assert.equal(withResultPlaced(some, [Q, asked, result], true), "These need it:\n\n[[result 1: S2]]\n\nS6 is awaiting approval.");
   assert.equal(withResultPlaced(some, [Q, asked, result]), null, "an extension that was not reloaded would show the marker itself");
   assert.equal(withResultPlaced("Only S2 needs it.", [Q, asked, result], true), null, "words alone choose no rows");
+  // Totin' Chip, live 2026-12-24: "12 Scouts have not earned it", 10 typed, the marker misspelled; two Scouts were cut.
+  assert.equal(withResultPlaced(`2 Scouts have not earned it.\n\n${some}`, [Q, asked, result], true), null, "the words mean the whole result");
+  const odd = deps([say("Here they are: [ [result 1] ]")]);
+  assert.match((await handleAgent3(odd, body([Q, asked, result]), "ip")).body.reply, /^Here they are: \[\[result 1\]\]$/);
   const items = { ...result, content: "RESULT 1: Two badges (3 row(s))\nscout\titem\nS2\tCamping\nS2\tCooking\nS6\tCamping" };
   assert.equal(withResultPlaced(some, [Q, asked, items], true), null, "more than one row per Scout: which one is not certain");
   const d = deps([say(some)]);

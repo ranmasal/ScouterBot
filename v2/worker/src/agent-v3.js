@@ -289,6 +289,9 @@ export function withResultPlaced(reply, questionMessages, pickRows = false) {
   let same = seen.filter((r) => r.scouts.size === named.size && [...named].every((c) => r.scouts.has(c)) && r.rows === (typed.length || named.size));
   let some = "";
   if (!same.length && pickRows && typed.length === named.size) {
+    // Not when the words give the count of the whole result ("12 Scouts have not earned it", with 10 typed): it means all of them.
+    const says = new Set((String(reply).split("\n").filter((l) => !/^\s*\|/.test(l)).join("\n").match(/\b\d+\b/g) || []).map(Number));
+    if (seen.some((r) => r.scouts.size > named.size && says.has(r.rows) && [...named].every((c) => r.scouts.has(c)))) return null;
     same = seen.filter((r) => r.rows === r.scouts.size && r.scouts.size > named.size && [...named].every((c) => r.scouts.has(c))).sort((a, b) => b.rows - a.rows || a.id - b.id);
     some = `: ${[...named].join(", ")}`;
   }
@@ -368,6 +371,8 @@ export async function handleAgent3(deps, b, ip) {
       const { ids, narrowable, settings } = resultsIn(q);
       const its = settings.length ? settings.join("; ") : "status, scouts, exclude_current_rank, limit, ...";
       const results = new Set(ids);
+      // "[ [result 1] ]" is meant as the marker (live 2026-12-24: the leader would have seen it as text).
+      out.text = out.text.replace(/\[\s*\[(\s*result\s+\d+\s*(?::[^\]]*)?)\]\s*\]/gi, "[[$1]]");
       draft = out.text;
       const available = ids.length ? ` (available: ${ids.join(", ")})` : "";
       // Re-running narrower is only advice when a result came from a tool that can be narrowed.

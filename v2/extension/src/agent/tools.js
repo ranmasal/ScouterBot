@@ -224,7 +224,7 @@ function requirementStatus(lib, a) {
   const notStarted = lib.select(`SELECT COUNT(*) FROM item_progress WHERE (category || '|' || item) IN (${placeholders(f.matches.length)}) AND status = 'not started'`, f.matches.map(([c, i]) => `${c}|${i}`)).rows[0][0];
   const named = f.matches.map(([, i]) => i).join(', ');
   return { ...r, title: `${named} requirements${a.requirement ? ` ${a.requirement}` : ''}${a.status ? ` (${a.status})` : ''}`,
-    note: `${f.versions ? `${f.versions} ` : ''}Only Scouts who have started ${named} are listed${notStarted ? `; ${notStarted} Scout(s) have not started it at all` : ''}.` };
+    note: `${f.versions ? `${f.versions} ` : ''}Only Scouts who have started ${named} are listed${notStarted ? `; ${notStarted} Scout(s) have not started it at all. The records do show which: advancement_status with item "${named}" and status "not started" lists them ("not earned" lists everyone still without it)` : ''}.` };
 }
 
 /**
@@ -485,7 +485,7 @@ export function runUnitTool(lib, name, args, n) {
   if (!result.rows.length && result.columns.length) {
     const without = NARROWING.filter((k) => a[k] !== undefined && a[k] !== '' && a[k] !== false)
       .map((k) => { const x = { ...a }; delete x[k]; return `without ${k} (${JSON.stringify(a[k])}): ${run(x).rows.length} row(s)`; });
-    if (without.length) result.note = `${result.note ? `${result.note} ` : ''}No rows match all these settings together: nobody in the records fits what was asked. To show which setting empties it, each was left out in turn (those rows do not fit what was asked; never report them as the answer): ${without.join('; ')}.`;
+    if (without.length) result.note = `${result.note ? `${result.note} ` : ''}No rows match all these settings together. To show which setting empties it, each was left out in turn (those rows do not fit what was asked; never report them as the answer): ${without.join('; ')}.`;
   }
   const head = `RESULT ${n}: ${result.title || name} (${result.rows.length} row(s))`;
   let shown = 0, chars = 0;
