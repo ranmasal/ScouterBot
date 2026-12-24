@@ -5,8 +5,12 @@ forth against a static set of questions, and rules ignored. They are right: core
 - **What works:** the lookups. One correct tool call answers every known unit question exactly (`--tools-check`, both troops).
 - **What fails:** what happens after the lookup. A small free model rewrites a correct result, and our own send-back checks spoil some right
   answers (about 65% of the repeated lookups since 12-17 began right after one of our checks).
-- **Direction proposed to the leader, NOT approved yet:** a simpler design that shows the lookup's result with far less rewriting, instead of more
-  checks. No more changes to answers until the leader decides. Score it once, old against new, on questions Claude has never seen.
+- **REJECTED by the leader, do not propose again:** a design in which the AI only picks a lookup and code shows the table. ScouterBot is AI-forward by
+  design: it should feel human and reason about what is true and what is not; a lookup table is no better than Excel's VLOOKUP.
+- **Direction now (not approved yet):** get OUR code out of the AI's way. The AI reasons over the records and answers in its own words; only true
+  guardrails stay (made-up Scouts, wrong ranks, numbers not in the records, policy without a source, privacy, orders from page text), and
+  they tell the AI which fact is wrong so it can think again. The formatting checks go. Score it once, old against new, on questions Claude
+  has never seen.
 - **Rules are now enforced** by `.claude/hooks/guard-rules.mjs` (see CLAUDE.md, "Cost"). Not enforceable by code, so still on Claude: asking
   about settled things, scripting answers in prompts, calling noise progress, and whether a test's "idea" is named honestly.
 The older "NEXT" notes below are superseded by this.
