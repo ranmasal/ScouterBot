@@ -167,6 +167,13 @@ picking was not used. totin_not 1/3: (1) picking WAS used and was wrong: "12 Sco
 meant. (2) requirement_status "not done" gave 0 rows and "10 have not started", and the AI said the records do not show which.
 **Built, not tested live (extension only):** requirement_status now says which lookup names the Scouts who have not started. So picking has one
 wrong use live and none right yet (the comm8 replay is right): WATCH it, and undo it if it cuts Scouts again. Meter 12-24: about 1,700.
+**Totin' Chip again 12-24 (runs `20261224-170231`, `-170233`, ~365 neurons, 3 of 4 answers):** 2/3 graded. Picking was used once and right (12 of 26 rows,
+69 neurons, no check). The FAIL is ours: the draft listed 10 and named S11 and S15 as awaiting approval; the "typed" check sent it back and
+those two were gone. Third time a right draft was spoiled that way today.
+**BUILT 12-24, NOT DEPLOYED (live Worker is 250eaf36):** some rows typed beside the whole placed result are no longer sent back: the typed Scouts' rows are
+drawn, or the whole result when the words give its count. Replay of the 4 saved drafts of these checks: all settled by code, no Scout lost.
+Read, all 4 are right; the grader passes 2 (it takes "S8 ... not on this list" as naming S8, and does not count S11 and S15 named as
+awaiting approval). Grader left alone. Worker 131/131. Next (needs a yes, ~500): deploy; totin_not x3, comm8 x2; READ them. Meter 12-24: 2,066.
 **Then:** the leader's rule is that "closest" means fewest steps left; the AI sorts by percent. Say so where rank_progress describes order_by.
 **Also built 12-24 (extension only, not tested live):** both ready_bor answers added an unasked remark about Eagle and the council, from yesterday's
 note on that list. The note now appears only when a Scout is at the Eagle stage, and names that Scout.

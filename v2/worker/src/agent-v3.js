@@ -280,8 +280,18 @@ function scoutResults(questionMessages) {
  *  pickRows: a typed table with SOME of the Scouts of a one-row-per-Scout result becomes just those rows (12-24: the draft listed
  *  the right 5 of 6 Scouts, was sent back, and came back with the whole result, S8 included: every comm8 failure). */
 export function withResultPlaced(reply, questionMessages, pickRows = false) {
-  if (/\[\[\s*result/i.test(reply)) return null;
   const typed = typedScoutRows(reply);
+  // The counts the words give; a table's own cells do not count.
+  const says = new Set((String(reply).split("\n").filter((l) => !/^\s*\|/.test(l)).join("\n").replace(MARK, " ").match(/\b\d+\b/g) || []).map(Number));
+  const marks = marksIn(reply);
+  if (marks.length) {
+    // Some rows typed beside the whole result. Sent back, the AI lost what its draft had right (12-24: Communication 8 and
+    // Totin' Chip). Settled here: the words give the whole result's count, then all of it; else the rows it typed.
+    const r = marks.length === 1 && !marks[0].pick && scoutResults(questionMessages).find((x) => x.id === marks[0].id);
+    const some = [...new Set(typed.map((l) => l.match(/\bS\d{1,3}\b/)[0]))];
+    if (!pickRows || !r || !some.length || some.length !== typed.length || r.rows !== r.scouts.size || some.length >= r.rows || !some.every((c) => r.scouts.has(c))) return null;
+    return withoutTypedTables(says.has(r.rows) ? String(reply) : String(reply).replace(MARK, `[[result ${r.id}: ${some.join(", ")}]]`));
+  }
   const codes = (typed.length ? typed.map((l) => l.match(/\bS\d{1,3}\b/)[0]) : String(reply).match(/\bS\d{1,3}\b/g)) || [];
   const named = new Set(codes);
   if (!named.size) return null;
@@ -290,7 +300,6 @@ export function withResultPlaced(reply, questionMessages, pickRows = false) {
   let some = "";
   if (!same.length && pickRows && typed.length === named.size) {
     // Not when the words give the count of the whole result ("12 Scouts have not earned it", with 10 typed): it means all of them.
-    const says = new Set((String(reply).split("\n").filter((l) => !/^\s*\|/.test(l)).join("\n").match(/\b\d+\b/g) || []).map(Number));
     if (seen.some((r) => r.scouts.size > named.size && says.has(r.rows) && [...named].every((c) => r.scouts.has(c)))) return null;
     same = seen.filter((r) => r.rows === r.scouts.size && r.scouts.size > named.size && [...named].every((c) => r.scouts.has(c))).sort((a, b) => b.rows - a.rows || a.id - b.id);
     some = `: ${[...named].join(", ")}`;

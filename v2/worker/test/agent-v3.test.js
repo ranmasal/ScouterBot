@@ -169,9 +169,13 @@ test("v3: a typed table with some Scouts of a result becomes just those rows, if
   const r = await handleAgent3(d, { ...body([Q, asked, result]), pickRows: true }, "ip");
   assert.equal(d.seen.length, 1);
   assert.match(r.body.reply, /\[\[result 1: S2\]\]/);
-  // Some rows typed beside the whole result: which one is meant is the model's to say, and it is told how.
+  // Some rows typed beside the whole result: the rows it typed, unless the words give the whole result's count (drafts of 12-24).
+  assert.equal(withResultPlaced(`${some}\n\n[[result 1]]`, [Q, asked, result], true), "These need it:\n\nS6 is awaiting approval.\n\n[[result 1: S2]]");
+  assert.equal(withResultPlaced(`2 Scouts have not earned it.\n\n${some}\n\n[[result 1]]`, [Q, asked, result], true), "2 Scouts have not earned it.\n\nThese need it:\n\nS6 is awaiting approval.\n\n[[result 1]]");
+  assert.equal(withResultPlaced(`${some}\n\n[[result 1]]`, [Q, asked, items], true), null);
+  // What code cannot settle is sent back, and the form is explained.
   const both = deps([say(`[[result 1]]\n\n${some}`), say("[[result 1: S2]]\n\n| Scout | Status |\n|---|---|\n| S2 | not started |")]);
-  const r2 = await handleAgent3(both, { ...body([Q, asked, result]), pickRows: true }, "ip");
+  const r2 = await handleAgent3(both, { ...body([Q, asked, items]), pickRows: true }, "ip");
   assert.match(both.seen[1].messages.at(-1).content, /only some Scouts of a result, name them: \[\[result n: S3, S6\]\]/);
   assert.equal(both.seen.length, 2, "a typed copy of the picked rows is dropped");
   assert.doesNotMatch(r2.body.reply, /\| S2 \|/);
