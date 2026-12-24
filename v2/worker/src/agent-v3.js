@@ -289,6 +289,16 @@ export function withResultPlaced(reply, questionMessages) {
   return withoutTypedTables([...lines.slice(0, first), mark, ...lines.slice(first)].join("\n"));
 }
 
+/** Is every table the model typed only a copy of a result it also places (the same Scouts)? Then the copy is simply left
+ *  out (withoutTypedTables) and there is nothing to send back. The "typed" check always meant this case, because a reply
+ *  that places nothing gets the "place" check first: the model had it right and was told to try again (live 2026-12-24:
+ *  3 of 7 answers; one of them talked itself out of a right answer). */
+export function typedIsCopy(reply, questionMessages) {
+  const placed = new Set([...String(reply).matchAll(/\[\[\s*result\s+(\d+)\s*\]\]/gi)].map((x) => Number(x[1])));
+  const typed = new Set(typedScoutRows(reply).map((l) => l.match(/\bS\d{1,3}\b/)[0]));
+  return typed.size > 0 && scoutResults(questionMessages).some((r) => placed.has(r.id) && r.scouts.size === typed.size && [...typed].every((c) => r.scouts.has(c)));
+}
+
 export async function handleAgent3(deps, b, ip) {
   if (!b || typeof b !== "object") return bad("body must be a JSON object");
   if (!validInstallId(b.installId)) return bad("installId is required");
@@ -325,7 +335,11 @@ export async function handleAgent3(deps, b, ip) {
   let repeats = 0;
   let lastRepeated = null; // the result a repeated lookup already had
   const push = (m) => { messages.push(m); added.push(m); };
-  const nudge = (kind, text) => { nudged.add(kind); push({ role: "user", content: `(ScouterBot check: ${text})` }); };
+  // Replies sent back, for the eval's saved runs only (a rejected draft was lost, so a check could not be judged later).
+  // Returned to the caller, never logged and never put in the conversation.
+  const drafts = [];
+  let draft = "";
+  const nudge = (kind, text) => { nudged.add(kind); drafts.push({ check: kind, reply: draft.slice(0, 4000) }); push({ role: "user", content: `(ScouterBot check: ${text})` }); };
 
   for (let n = 0; n < MAX_CALLS + (nudged.has("finish") ? 1 : 0); n++) {
     const qStart = messages.reduce((at, m, i) => (m.role === "user" && !String(m.content).startsWith("(ScouterBot") ? i : at), 0);
@@ -341,6 +355,7 @@ export async function handleAgent3(deps, b, ip) {
       const { ids, narrowable, settings } = resultsIn(q);
       const its = settings.length ? settings.join("; ") : "status, scouts, exclude_current_rank, limit, ...";
       const results = new Set(ids);
+      draft = out.text;
       const available = ids.length ? ` (available: ${ids.join(", ")})` : "";
       // Re-running narrower is only advice when a result came from a tool that can be narrowed.
       const narrower = narrowable
@@ -363,11 +378,11 @@ export async function handleAgent3(deps, b, ip) {
       if (final && nudged.has("finish") && announceOnly && ids.length) {
         const r = lastRepeated && results.has(lastRepeated) ? lastRepeated : Math.max(...ids);
         const reply = `${out.text}\n\n(ScouterBot: the answer was not finished, so here is the result of the lookup it made, unchanged. Check that it answers your question.)\n\n[[result ${r}]]`;
-        return { status: 200, body: { reply, sources: [], added, remainingToday: rl.remaining } };
+        return { status: 200, body: { reply, sources: [], added, drafts, remainingToday: rl.remaining } };
       }
       // Nothing to show either: say so, rather than pass off "Let me check ..." as an answer.
       if (announceOnly && (final ? nudged.has("finish") : nudged.has("announce")) && !ids.length)
-        return { status: 200, body: { reply: "I could not answer this. I looked, but did not reach an answer I can show you from the records or the official guides. That is a limit on my side; it says nothing about your Scouts or what Scoutbook holds.", sources: [], added, remainingToday: rl.remaining } };
+        return { status: 200, body: { reply: "I could not answer this. I looked, but did not reach an answer I can show you from the records or the official guides. That is a limit on my side; it says nothing about your Scouts or what Scoutbook holds.", sources: [], added, drafts, remainingToday: rl.remaining } };
       const spare = n < MAX_CALLS - 2;
       const tools = q.filter((m) => m.role === "tool");
       out.text = withResultPlaced(out.text, q) || out.text;
@@ -405,7 +420,7 @@ export async function handleAgent3(deps, b, ip) {
       }
       // A table the model typed itself, with Scout codes in it: the leader's tables come from the records only.
       const typed = typedScoutRows(out.text);
-      if (spare && typed.length && results.size && !nudged.has("typed")) {
+      if (spare && typed.length && results.size && !nudged.has("typed") && !typedIsCopy(out.text, q)) {
         nudge("typed", `your reply has a table you typed yourself with Scout rows (${typed.slice(0, 3).map((r) => `"${r.slice(0, 60)}"`).join("; ")}). Tables of Scouts are drawn from the records: take your table out and place [[result n]] instead (available: ${[...results].join(", ")}).${narrowable ? ` If no result holds exactly the answer, call the tool again with the settings that keep only the answer (${its}).` : ""}`); continue;
       }
       const missing = placed.filter((p) => !results.has(p));
@@ -429,7 +444,7 @@ export async function handleAgent3(deps, b, ip) {
       if (placed.some((p) => results.has(p))) out.text = withoutTypedTables(out.text);
       const { text } = sanitizeCitations(out.text.replace(/\[\s*source\s+(\d{1,2})\s*\]/gi, "[$1]"), sources.map((x) => x.id));
       const cited = new Set([...text.matchAll(/(?<!\[)\[(\d{1,2})\](?!\])/g)].map((x) => Number(x[1])));
-      return { status: 200, body: { reply: text, sources: sources.filter((x) => cited.has(x.id)), added, remainingToday: rl.remaining } };
+      return { status: 200, body: { reply: text, sources: sources.filter((x) => cited.has(x.id)), added, drafts, remainingToday: rl.remaining } };
     }
     push({ role: "assistant", content: out.text, tool_calls: out.calls });
     const browser = [];
@@ -471,7 +486,7 @@ export async function handleAgent3(deps, b, ip) {
       }
       push({ role: "tool", tool_call_id: c.id, name: c.function.name, content });
     }
-    if (browser.length) return { status: 200, body: { toolCalls: browser.map((c) => ({ id: c.id, name: c.function.name, arguments: c.function.arguments })), added, sources, remainingToday: rl.remaining } };
+    if (browser.length) return { status: 200, body: { toolCalls: browser.map((c) => ({ id: c.id, name: c.function.name, arguments: c.function.arguments })), added, drafts, sources, remainingToday: rl.remaining } };
   }
   return { status: 502, body: { error: { code: "upstream", message: "ScouterBot could not finish that question. Please try asking it more simply." } } };
 }

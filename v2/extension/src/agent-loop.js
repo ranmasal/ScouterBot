@@ -92,7 +92,7 @@ export async function runAgentLoop({ post, messages, sources = [], runTool, befo
     const added = Array.isArray(res.added) ? res.added : [];
     messages = [...messages, ...added];
     sources = Array.isArray(res.sources) ? res.sources : sources;
-    const step = { round, added, neurons: Number.isFinite(res.neurons) ? res.neurons : null, results: [] };
+    const step = { round, added, neurons: Number.isFinite(res.neurons) ? res.neurons : null, results: [], ...(Array.isArray(res.drafts) && res.drafts.length ? { drafts: res.drafts } : {}) };
     trace.push(step);
     if (onRound) onRound(res, step);
     if (!res.toolCalls) return { reply: String(res.reply || ''), messages, sources, trace, neurons: metered ? neurons : null, rounds: round + 1 };

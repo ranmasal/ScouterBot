@@ -145,8 +145,16 @@ the 101 checked answers that end with a table, its Scouts were already in a resu
 many rows, gets that table placed by code, with no extra round; anything less certain is still sent back. Tried on the finished tables of 116
 saved replies: placed 103, always the same rows, none wrong (the AI's own rejected drafts are not saved, so this is a stand-in). Two old
 tests now use a reply naming only one of the Scouts, since the exact case no longer needs a check. Worker 129/129. WATCH: closest_not_life may place
-the full list more often; sorted by percent it still fails. **Next (APPROVED by the leader for 2026-12-24, one deploy, at most ~1,300 neurons, run when they say they are at the computer; not scheduled):** check the meter, deploy; ready_bor, first_class or pct50,
-comm8, closest_not_life x2; compare neurons and repeats. Not covered: two identical raw queries (15 times in 9 answers; the 378-neuron one). Separate, not touched: answers that never search (the "look" check skips replies under 300
+the full list more often; sorted by percent it still fails. **TESTED LIVE 2026-12-24, KEPT (Worker f34373b7; runs `20261224-151022` to `-151028`, 813 neurons, 7 of 8 answers):** pct50 2/2 (avg
+69 neurons, was 143), comm8 1/1 (158, was 129), ready_bor graded 1/1 (269, was 191) but READ it is wrong: the table shows S3 and S8 and the
+text says nobody is ready; closest_not_life 0/2: the full list by percent (avg 120, was 197), as feared. No repeat in the 3 answers no check
+sent back; the "typed" check still fired in 3 and set off repeats in 2. Why: it only ever fires when the reply ALREADY places a result ("place" comes
+first), so the AI had it right and had only typed a copy beside it.
+**BUILT 12-24, NOT DEPLOYED:** `typedIsCopy`: a typed copy of a placed result (same Scouts) is dropped instead of sent back; other typed tables still
+go back. Also: replies our checks reject now come back as `drafts` and are kept in the eval's saved runs (never logged, never in the
+conversation). Worker 130/130, extension 117/117. Next (needs a yes, ~700): deploy; ready_bor x2, comm8 x2; READ them.
+**Then, its own change:** the leader's rule is that "closest" means fewest steps left; the AI sorts by percent. Say so where rank_progress describes
+order_by. Not covered: two identical raw queries (15 times in 9 answers; the 378-neuron one). Meter 12-24: 813. Separate, not touched: answers that never search (the "look" check skips replies under 300
 characters), and eagle_bor, which reads the unit records and almost never the guides, so this fix does not reach it.
 
 **DONE 2026-12-22 (was NEXT, approved 2026-12-18):** the free Cloudflare model on the same 16 Girls unit

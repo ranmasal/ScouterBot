@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { endsByAnnouncing, handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows, withoutTypedTables, withResultPlaced, NARROWABLE3 } from "../src/agent-v3.js";
+import { endsByAnnouncing, handleAgent3, AGENT3_SYSTEM, TOOLS3, ungroundedScouts, wrongRankClaims, typedScoutRows, withoutTypedTables, withResultPlaced, typedIsCopy, NARROWABLE3 } from "../src/agent-v3.js";
 
 const memStore = () => { const m = new Map(); return {
   getUsage: async (day, keys) => Object.fromEntries(keys.map((k) => [k, m.get(k) || 0])),
@@ -135,6 +135,23 @@ test("v3: a reply that names exactly the Scouts of one result gets it placed by 
   assert.equal(d.seen.length, 1, "one call, nothing sent back");
   assert.match(r.body.reply, /\[\[result 1\]\]/);
   assert.doesNotMatch(r.body.reply, /\| S2 \|/);
+});
+
+test("v3: a typed copy beside its own placed result is dropped, not sent back; a different typed table still is (12-24)", async () => {
+  const copy = "Two Scouts still need it:\n\n[[result 1]]\n\n| Scout | Status |\n|---|---|\n| S2 | Not started |\n| S6 | Not started |\n\nBoth can start now.";
+  const d = deps([say(copy)]);
+  const r = await handleAgent3(d, body([Q, asked, result]), "ip");
+  assert.equal(d.seen.length, 1, "nothing sent back");
+  assert.match(r.body.reply, /\[\[result 1\]\]/);
+  assert.doesNotMatch(r.body.reply, /\| S2 \|/);
+  assert.match(r.body.reply, /Both can start now/);
+  assert.deepEqual(r.body.drafts, []);
+  const fewer = "[[result 1]]\n\n| Scout | Status |\n|---|---|\n| S2 | Not started |";
+  const d2 = deps([say(fewer), say("[[result 1]]")]);
+  const r2 = await handleAgent3(d2, body([Q, asked, result]), "ip");
+  assert.match(d2.seen[1].messages.at(-1).content, /table you typed yourself/);
+  assert.deepEqual(r2.body.drafts, [{ check: "typed", reply: fewer }], "the draft sent back comes with the answer, for the eval");
+  assert.ok(!JSON.stringify(r2.body.added).includes("| S2 | Not started |\""), "and is not part of the conversation");
 });
 
 test("v3: a result number that does not exist is sent back", async () => {
